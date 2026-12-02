@@ -5,7 +5,7 @@ Versão final. Substitui `2026-12-02_sorteio-ajustado.md`.
 ## Critério
 
 - **Base:** o sorteio `agent/sorteios/2026-12-01`. Nenhum dos sorteados tem nota de álbum com mais de 50% das faixas avaliadas, então nenhum saiu por esse motivo.
-- **Trocas:** saíram os 7 menos parecidos com os seus álbuns de nota 8 a 10, conforme `agent/analises/2026-12-02_playlist-vs-favoritos.md`. Saíram 5 do geral e 2 do Brasil, e entraram 5 do geral e 2 do Brasil.
+- **Trocas:** Cindy Lee saiu a seu pedido, e o lugar foi pra reserva que mais diversifica (new wave), já que a lista tem bastante folk e rap. Além dele, saíram os 7 menos parecidos com os seus álbuns de nota 8 a 10, conforme `agent/analises/2026-12-02_playlist-vs-favoritos.md`. Saíram 5 do geral e 2 do Brasil, e entraram 5 do geral e 2 do Brasil.
 - **De onde vieram os substitutos:** `agent/scripts/similares.py --corte 8`. A similaridade é o Jaccard em genre+subgenre do RYM contra os 76 favoritos de nota 8 ou mais achados no RYM.
   - Elegível: álbum sem nota de álbum e que não saiu em sorteio anterior. Preferi álbum que nem está na planilha, pra ser descoberta.
   - Evitei repetir gênero e artista.
@@ -23,6 +23,7 @@ Versão final. Substitui `2026-12-02_sorteio-ajustado.md`.
 | The Arrogant Sons of Bitches – Three Cheers for Disappointment (2006) | Aldous Harding – Train on the Island (2026), fora do CSV | — | art folk; Purple Mountains, Elliott Smith, Phoebe Bridgers |
 | Astrophysics – Apathy (2020) | Thaíde & DJ Hum – Preste atenção (1996), #30 BR, 3.61 | 0.487 | Sabotage – Rap é compromisso |
 | Grupo Fundo de Quintal – Samba é no Fundo de Quintal (1980) | Ivan Lins – Modo livre (1974), #10 BR, 3.79 | 0.403 | Ana Frango Elétrico – Little Electric Chicken Heart |
+| Cindy Lee – Diamond Jubilee (2024) — *pedido seu* | Elvis Costello – This Year's Model (1978), #23, 3.79 | 0.369 | Blondie – Parallel Lines |
 
 ## Lista final
 
@@ -37,7 +38,7 @@ Iggy Pop - The Idiot (1977)
 Big Thief - Masterpiece (2016)
 Sufjan Stevens & Angelo De Augustine - A Beginner's Mind (2021)
 Aldous Harding - Train on the Island (2026)
-Cindy Lee - Diamond Jubilee (2024)
+Elvis Costello - This Year's Model (1978)
 Sunny Day Real Estate - How It Feels to Be Something On (1998)
 Bruno Pernadas - Those Who Throw Objects at the Crocodiles Will Be Asked to Retrieve Them (2016)
 Eno - Here Come the Warm Jets (1974)
@@ -52,5 +53,5 @@ Lulu Santos - Tempos modernos (1982)
 ## Reservas e o que ficou de fora
 
 - **Score alto, mas você já ouviu (estão na planilha sem nota):** David Bowie – "Heroes" (0.66, o mais parecido de todos), The Mountain Goats – Tallahassee, Brian Eno – Before and After Science, Sessa – Pequena vertigem de amor e Chico Buarque – Construção. Ficaram de fora porque a ideia era descobrir disco novo. Se quiser, entram.
-- **Reservas que nem estão na planilha:** RZO – Todos são manos, Xis – Seja como for, Racionais MC's – Raio X Brasil, Elliott Smith – Roman Candle, Songs: Ohia – Didn't It Rain, Elvis Costello – This Year's Model e Beck – Ride Lonesome (2026, fora do CSV).
+- **Reservas que nem estão na planilha:** RZO – Todos são manos, Xis – Seja como for, Racionais MC's – Raio X Brasil, Elliott Smith – Roman Candle, Songs: Ohia – Didn't It Rain e Beck – Ride Lonesome (2026, fora do CSV).
 - **Agora são 4 discos de rap** (ATCQ, Little Simz, Cheat Codes e Thaíde). Faz sentido, porque conscious, hardcore e experimental hip hop estão entre os gêneros mais comuns nos seus favoritos.
