@@ -1,4 +1,13 @@
-# Playlist da semana: sorteio de 01/12 ajustado pelas suas notas
+# Playlist da semana: sorteio de 01/12 cruzado com as suas notas
+
+> **Revisão (02/12):** a regra certa é tirar só o álbum que já tem **nota de álbum** (`FinalScore`) na planilha, de preferência com mais de 50% das faixas avaliadas. Não basta estar na planilha.
+> Com isso, **nenhum álbum sai**: o único com nota de álbum é Sufjan Stevens & Angelo De Augustine – A Beginner's Mind (nota 5, só 4/14 faixas avaliadas = 29%).
+> Os outros quatro que eu tinha tirado não têm nota de álbum: Eno – Here Come the Warm Jets (1/18 faixas avaliadas), Fishmans, Iggy Pop e Wire (0 faixas avaliadas).
+> **A playlist final é o sorteio original** (`agent/sorteios/2026-12-01/sorteio.md`). Os substitutos abaixo ficam de **reserva**, em ordem: Aldous Harding – Train on the Island (2026) entra primeiro se você quiser tirar o Sufjan.
+> O texto abaixo é a primeira versão, com a regra errada (tirava qualquer álbum ouvido), e fica só como registro.
+
+---
+
 
 ## Critério
 
