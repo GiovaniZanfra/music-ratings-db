@@ -3,13 +3,15 @@
 Uso: python3 agent/scripts/similares.py <music_db_ratings.xlsx> [--corte 9] [--top 40] [--excluir "a|b" ...]
 Similaridade: Jaccard em genre_* + subgenre_* (OHE dos CSVs do RYM). Score do candidato =
 média dos 3 maiores Jaccards contra os favoritos. Exclui álbum que já está na aba Albums/Music
-(match artista+álbum normalizado) e álbum que já saiu em sorteio (historico.csv).
+(match artista+álbum normalizado) que já tenha nota de álbum (FinalScore) e álbum que já saiu em sorteio
+(historico.csv). Álbum que está na planilha sem nota continua elegível (coluna `na_planilha`).
 """
 import argparse, re, unicodedata
 import numpy as np, pandas as pd
 
 p = argparse.ArgumentParser(); p.add_argument('xlsx'); p.add_argument('--corte', type=float, default=9)
 p.add_argument('--top', type=int, default=40); p.add_argument('--k', type=int, default=3)
+p.add_argument('--csv', help='salva todos os álbuns com score nesse caminho')
 args = p.parse_args()
 
 def n(s):
@@ -36,20 +38,28 @@ rym = rym.drop_duplicates(['year', 'k'])
 
 x = pd.read_excel(args.xlsx, sheet_name=None)
 A = x['Albums'].dropna(subset=['AlbumName']); M = x['Music']
-ouvidos = {}  # álbum normalizado -> conjunto de artistas que têm esse álbum na planilha
-for D in (A, M):
+def indice(D):
+    idx = {}  # álbum normalizado -> conjunto de artistas
     for ar, al in zip(D.ArtistName, D.AlbumName):
-        ouvidos.setdefault(n(al), set()).update(artistas(ar))
+        idx.setdefault(n(al), set()).update(artistas(ar))
+    return idx
 
-def ja_ouviu(artist, album):
-    arts = ouvidos.get(n(album))
-    return bool(arts and arts & artistas(artist))
+com_nota, na_planilha = indice(A[A.FinalScore.notna()]), indice(pd.concat([A, M]))
+
+def mesmo_artista(xs, ys):
+    # tolera 'Eno' x 'Brian Eno', 'Racionais' x 'Racionais MC's'
+    return any(x == y or (min(len(x), len(y)) >= 3 and (x in y or y in x)) for x in xs for y in ys)
+
+
+def bate(idx, artist, album):
+    arts = idx.get(n(album))
+    return bool(arts) and mesmo_artista(arts, artistas(artist))
 fav = A[A.FinalScore >= args.corte]
 hist = pd.read_csv('agent/sorteios/historico.csv')
 drawn = set(hist.artist.map(n) + '|' + hist.album.map(n))
 
 favn = {(n(al), frozenset(artistas(ar))) for ar, al in zip(fav.ArtistName, fav.AlbumName)}
-rym['fav'] = [any(b == n(al) and set(arts) & artistas(ar) for b, arts in favn) for ar, al in zip(rym.artist, rym.album)]
+rym['fav'] = [any(b == n(al) and mesmo_artista(arts, artistas(ar)) for b, arts in favn) for ar, al in zip(rym.artist, rym.album)]
 F = rym[rym.fav].drop_duplicates('k')
 X = rym[tag_cols].to_numpy(bool); XF = F[tag_cols].to_numpy(bool)
 inter = X.astype(int) @ XF.T.astype(int)
@@ -62,11 +72,14 @@ rym['parecido_com'] = [F.iloc[i].artist + ' – ' + F.iloc[i].album for i in J.a
 def tags(r):
     return ', '.join(c.split('_', 1)[1] for c in tag_cols if c.startswith('genre_') and r[c])
 
-rym['ouvido'] = [ja_ouviu(a, b) for a, b in zip(rym.artist, rym.album)]
+rym['ouvido'] = [bate(com_nota, a, b) for a, b in zip(rym.artist, rym.album)]
+rym['na_planilha'] = [bate(na_planilha, a, b) for a, b in zip(rym.artist, rym.album)]
 c = rym[~rym.ouvido & ~rym.k.isin(drawn)].sort_values('score', ascending=False)
 c = c.drop_duplicates('ka')  # um álbum por artista
 c['generos'] = c.apply(tags, axis=1)
 print(f'favoritos (FinalScore >= {args.corte}) na planilha: {len(fav)} | achados no RYM: {len(F)}')
-print(f'candidatos não ouvidos: {len(c)}')
+print(f'candidatos sem nota de álbum: {len(c)}')
 pd.set_option('display.width', 250); pd.set_option('display.max_colwidth', 60)
-print(c.head(args.top)[['fonte', 'year', 'position', 'artist', 'album', 'rating', 'score', 'generos', 'parecido_com']].to_string(index=False))
+print(c.head(args.top)[['fonte', 'year', 'position', 'artist', 'album', 'rating', 'score', 'na_planilha', 'generos', 'parecido_com']].to_string(index=False))
+if args.csv:
+    rym[['fonte', 'year', 'position', 'artist', 'album', 'rating', 'score', 'ouvido', 'na_planilha', 'fav', 'parecido_com']].to_csv(args.csv, index=False)
