@@ -105,8 +105,8 @@ def base_album_title(title):
 
 
 def normalize(text):
-    """Lowercase, no punctuation: for comparing names, not for IDs."""
-    return re.sub(r"[^\w\s]", "", text or "").strip().lower()
+    """Lowercase, no punctuation, single spaces: for comparing names, not for IDs."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", "", text or "")).strip().lower()
 
 
 def _loose(title):
@@ -136,7 +136,8 @@ def _escape(value):
 
 
 def _credit_names(entity):
-    return " ".join(
+    """'Sufjan Stevens & Angelo De Augustine': join phrases carry their own spaces."""
+    return "".join(
         part.get("name", "") + part.get("joinphrase", "")
         for part in entity.get("artist-credit", [])
     )
