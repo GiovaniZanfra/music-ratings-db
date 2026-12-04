@@ -3,7 +3,7 @@ import argparse
 import gspread
 
 from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS
-from lastfm import compute_decade, fetch_album_tracks
+from musicbrainz import compute_decade, fetch_album
 from sheets import chunked, ensure_headers, open_spreadsheet, write_batch
 
 CHUNK_SIZE = 200
@@ -73,7 +73,8 @@ def main():
         chunk_updates = []  # list of (row_number, [genre, year, decade])
 
         for row_number, artist_name, album_name in chunk:
-            _, genre, year = fetch_album_tracks(artist_name, album_name)
+            album = fetch_album(artist_name, album_name)
+            genre, year = album['genre'], album['year']
             decade = compute_decade(year)
             api_calls += 1
 
@@ -97,7 +98,7 @@ def main():
         print(f"  -> wrote {written}/{len(pending_rows)} row(s) so far.")
 
     print(f"\n{len(pending_rows)} row(s) processed "
-          f"({api_calls} album.getInfo call(s)).")
+          f"({api_calls} MusicBrainz album lookup(s)).")
 
     if args.dry_run:
         print("Dry run: nothing written to the sheet.")
