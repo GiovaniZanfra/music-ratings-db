@@ -4,10 +4,11 @@ import time
 import gspread
 
 from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS
-from musicbrainz import compute_decade, fetch_album
+from musicbrainz import MusicBrainzUnavailable, compute_decade, fetch_album
 from sheets import ensure_headers, open_spreadsheet, write_batch
 
 WRITE_BATCH_CELLS = 300  # cells buffered between sheet writes
+MAX_CONSECUTIVE_ERRORS = 5  # MusicBrainz is probably down: stop, retry next run
 
 
 def parse_args():
@@ -15,7 +16,13 @@ def parse_args():
         description="Fill in Genre/ReleaseYear/Decade on the existing Albums tab "
                      "(columns appended after whatever is already there). Only empty "
                      "cells are written: values already in the sheet are never "
-                     "replaced or cleared."
+                     "replaced or cleared, unless --refresh."
+    )
+    parser.add_argument(
+        '--refresh', action='store_true',
+        help="Look up every album, not just incomplete ones, and make the three "
+             "columns exactly what MusicBrainz says: replace other values, and "
+             "clear them when MusicBrainz doesn't know the album."
     )
     parser.add_argument(
         '--dry-run', action='store_true',
@@ -63,7 +70,7 @@ def main():
             continue
 
         current = [cell(row, genre_col), cell(row, year_col), cell(row, decade_col)]
-        if all(current):
+        if all(current) and not args.refresh:
             continue
 
         pending_rows.append((i, artist_name, album_name, current))
@@ -76,11 +83,14 @@ def main():
         pending_rows = pending_rows[:args.limit]
     deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
 
-    print(f"{total_pending} album row(s) pending; processing up to {len(pending_rows)} "
-          f"now, newest first"
+    mode = "refresh: every album, MusicBrainz values only" if args.refresh else "fill empty cells"
+    print(f"{total_pending} album row(s) to look at ({mode}); processing up to "
+          f"{len(pending_rows)} now, newest first"
           + (f", for at most {args.max_minutes:g} min." if deadline else "."))
 
     lookups = 0
+    errors = 0
+    consecutive_errors = 0
     processed = 0
     filled_rows = 0
     filled_cells = 0
@@ -97,13 +107,31 @@ def main():
             break
 
         genre, year, decade = current
-        if not genre or not year:  # a missing Decade alone comes from the year
-            album = fetch_album(artist_name, album_name)
+        if args.refresh or not genre or not year:  # a missing Decade alone comes from the year
+            try:
+                album = fetch_album(artist_name, album_name, with_tracks=False)
+            except MusicBrainzUnavailable as e:
+                errors += 1
+                consecutive_errors += 1
+                print(f"  row {row_number}: {artist_name} - {album_name} -> skipped, "
+                      f"MusicBrainz unavailable ({e})")
+                if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                    print("MusicBrainz looks down; stopping. The rest stays for the next run.")
+                    break
+                continue
+            consecutive_errors = 0
             lookups += 1
-            genre = genre or album['genre']
-            year = year or album['year']
+            if args.refresh:
+                genre, year, decade = album['genre'], album['year'], ''
+            else:
+                genre = genre or album['genre']
+                year = year or album['year']
         decade = decade or compute_decade(year)
 
+        if args.refresh:  # every cell that differs, clearing included
+            wanted = lambda old, new: old != new
+        else:             # only empty cells, never clearing
+            wanted = lambda old, new: not old and new
         updates = [
             (col, name, new)
             for col, name, old, new in (
@@ -111,11 +139,12 @@ def main():
                 (year_col, 'ReleaseYear', current[1], year),
                 (decade_col, 'Decade', current[2], decade),
             )
-            if not old and new
+            if wanted(old, new)
         ]
         processed += 1
         print(f"  row {row_number}: {artist_name} - {album_name} -> "
-              + (", ".join(f"{name}={new!r}" for _, name, new in updates) or "nothing found"))
+              + (", ".join(f"{name}={new!r}" for _, name, new in updates)
+                 or ("unchanged" if any((genre, year)) else "nothing found")))
 
         for col, _, new in updates:
             batch.append({'range': gspread.utils.rowcol_to_a1(row_number, col),
@@ -128,8 +157,9 @@ def main():
 
     flush()
 
-    print(f"\n{processed} row(s) processed ({lookups} MusicBrainz album lookup(s)); "
-          f"{filled_rows} row(s) got {filled_cells} new cell(s).")
+    print(f"\n{processed} row(s) processed ({lookups} MusicBrainz album lookup(s), "
+          f"{errors} skipped because MusicBrainz was unavailable); "
+          f"{filled_rows} row(s) got {filled_cells} cell(s) written.")
     if args.dry_run:
         print("Dry run: nothing written to the sheet.")
 

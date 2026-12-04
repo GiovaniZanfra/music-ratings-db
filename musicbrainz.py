@@ -25,9 +25,15 @@ _artist_genre_cache = {}
 EMPTY_ALBUM = {"tracks": [], "genre": "", "year": ""}
 
 
+class MusicBrainzUnavailable(Exception):
+    """MusicBrainz kept failing (down, busy, network). Unlike "not found",
+    this says nothing about the album, so callers must not treat it as empty."""
+
+
 def _get(path, **params):
-    """Rate-limited GET. Returns the JSON body, or None when nothing is found
-    or MusicBrainz keeps refusing (it answers 503 when it is busy)."""
+    """Rate-limited GET. Returns the JSON body, or None when there is no such
+    thing (404, bad query). Raises MusicBrainzUnavailable when MusicBrainz
+    keeps refusing (it answers 503 when it is busy)."""
     global _last_request
     params["fmt"] = "json"
     headers = {"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"}
@@ -52,8 +58,7 @@ def _get(path, **params):
             return None
         return response.json()
 
-    print(f"    MusicBrainz gave up on {path} after {MAX_RETRIES} attempts.")
-    return None
+    raise MusicBrainzUnavailable(f"{path}: no answer after {MAX_RETRIES} attempts")
 
 
 # --- Title normalisation ---------------------------------------------------
@@ -109,6 +114,11 @@ def _loose(title):
     return normalize(_strip_all(_ANY_TRAILING_PARENS, base_album_title(title)))
 
 
+def album_match_key(title):
+    """Same key for every edition's name: 'The Idiot (Deluxe)' ~ 'The Idiot'."""
+    return _loose(title)
+
+
 # --- Lookups ---------------------------------------------------------------
 
 def compute_decade(year):
@@ -137,41 +147,68 @@ def _artist_matches(artist, entity):
     return bool(wanted) and (wanted in credited or credited in wanted)
 
 
-def _search_release(artist, album):
-    """Best matching release ID for an artist/album name, or None.
-
-    Tries the name as given, then without version decorations, then without
-    any trailing parentheses. Among matches, prefers an exact title, official
-    status, album type and the earliest date.
-    """
+def _title_candidates(album):
+    """The name as given, then without version decorations, then without any
+    trailing parentheses."""
     candidates = []
     for title in (album, base_album_title(album), _strip_all(_ANY_TRAILING_PARENS, album)):
         if title and title not in candidates:
             candidates.append(title)
+    return candidates
 
-    for title in candidates:
-        query = f'release:"{_escape(title)}" AND artist:"{_escape(artist)}"'
-        data = _get("release", query=query, limit=SEARCH_LIMIT)
+
+def _find_release_group(artist, album, year=None):
+    """Best matching release group (the album as a work, all its editions),
+    or None.
+
+    With a `year`, only groups first released that year (or one year either
+    side) count, so "Roberto Carlos (1971)" doesn't land on another of his
+    self-titled albums. Then prefers an exact title, the album type and the
+    earliest release.
+    """
+    for title in _title_candidates(album):
+        query = f'releasegroup:"{_escape(title)}" AND artist:"{_escape(artist)}"'
+        data = _get("release-group", query=query, limit=SEARCH_LIMIT)
         if not data:
             continue
 
         matches = []
-        for release in data.get("releases", []):
-            if _loose(release.get("title")) != _loose(album):
+        for group in data.get("release-groups", []):
+            if _loose(group.get("title")) != _loose(album):
                 continue
-            if not _artist_matches(artist, release):
+            if not _artist_matches(artist, group):
                 continue
+            first = group.get("first-release-date") or ""
+            distance = 0
+            if year:
+                try:
+                    distance = abs(int(first[:4]) - int(year))
+                except ValueError:
+                    continue
+                if distance > 1:
+                    continue
             rank = (
-                normalize(release.get("title")) != normalize(album),
-                release.get("status") != "Official",
-                (release.get("release-group") or {}).get("primary-type") != "Album",
-                release.get("date") or "9999",
-                -int(release.get("score", 0)),
+                distance,
+                normalize(group.get("title")) != normalize(album),
+                group.get("primary-type") != "Album",
+                first or "9999",
+                -int(group.get("score", 0)),
             )
-            matches.append((rank, release["id"]))
+            matches.append((rank, group))
 
         if matches:
-            return min(matches)[1]
+            return min(matches, key=lambda match: match[0])[1]
+    return None
+
+
+def _original_release_id(group_id):
+    """The group's earliest official release: the original tracklist rather
+    than a reissue with bonus tracks."""
+    for params in ({"status": "official"}, {}):
+        data = _get("release", **{"release-group": group_id, "limit": 100, **params}) or {}
+        releases = data.get("releases") or []
+        if releases:
+            return min(releases, key=lambda r: (r.get("date") or "9999", r["id"]))["id"]
     return None
 
 
@@ -212,29 +249,48 @@ def _parse_release(release):
     return {"tracks": tracks, "genre": genre, "year": year}
 
 
-def fetch_album(artist, album, release_mbid=None):
+def _group_summary(group):
+    """Genre and year of a release group, without its tracklist."""
+    data = _get(f"release-group/{group['id']}", inc="genres") or {}
+    genre = _genres_text(data.get("genres") or [])
+    if not genre:
+        genre = _artist_genres(group)
+    year = (data.get("first-release-date") or group.get("first-release-date") or "")[:4]
+    return {"tracks": [], "genre": genre, "year": year}
+
+
+def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True):
     """Tracklist, genre and release year of an album.
 
-    `release_mbid` (from the listen) is used when its title matches `album`;
-    otherwise, or without one, the album is searched by name. Returns empty
-    values when MusicBrainz doesn't know the album. Cached per run.
+    `release_mbid` (from a listen) is used when its title matches `album`:
+    that is the edition actually played. Otherwise the album is searched by
+    name (and `year`, when known) and the tracklist comes from its original
+    edition. `with_tracks=False` skips the tracklist (fewer requests).
+
+    Returns empty values when MusicBrainz doesn't know the album, and raises
+    MusicBrainzUnavailable when it can't be asked. Cached per run.
     """
-    cache_key = (normalize(artist), normalize(album))
+    cache_key = (normalize(artist), normalize(album), str(year or ""), with_tracks)
     if cache_key in _album_cache:
         return _album_cache[cache_key]
 
-    release = None
+    result = None
     if release_mbid:
         release = _get(f"release/{release_mbid}", inc=RELEASE_INC)
         # ListenBrainz sometimes maps a track to a compilation it is also on.
-        if release and _loose(release.get("title")) != _loose(album):
-            release = None
+        if release and _loose(release.get("title")) == _loose(album):
+            result = _parse_release(release)
 
-    if release is None:
-        release_id = _search_release(artist, album)
-        if release_id:
-            release = _get(f"release/{release_id}", inc=RELEASE_INC)
+    if result is None:
+        group = _find_release_group(artist, album, year)
+        if group is None:
+            result = dict(EMPTY_ALBUM)
+        elif with_tracks:
+            release_id = _original_release_id(group["id"])
+            release = _get(f"release/{release_id}", inc=RELEASE_INC) if release_id else None
+            result = _parse_release(release) if release else _group_summary(group)
+        else:
+            result = _group_summary(group)
 
-    result = _parse_release(release) if release else dict(EMPTY_ALBUM)
     _album_cache[cache_key] = result
     return result

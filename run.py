@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from config import MUSIC_HEADERS, SHEET_MUSIC
 from listenbrainz import fetch_listens_since, parse_listen
-from musicbrainz import base_track_title, fetch_album
+from musicbrainz import MusicBrainzUnavailable, album_match_key, base_track_title, fetch_album
 from sheets import open_spreadsheet, setup_worksheet
 
 # Re-read listens from a week before the newest LastPlayed in the sheet, so
@@ -51,6 +51,15 @@ def base_key(artist_id, album_id, track_name):
     return (artist_id, album_id, squashed)
 
 
+def album_tracks(listen):
+    """Tracklist of the listen's album, from MusicBrainz (cached per run)."""
+    try:
+        return fetch_album(listen['artist'], listen['album'], listen['release_mbid'])['tracks']
+    except MusicBrainzUnavailable as e:
+        print(f"  MusicBrainz unavailable for {listen['artist']} - {listen['album']}: {e}")
+        return []
+
+
 def to_timestamp(value):
     try:
         return int(value)
@@ -65,6 +74,7 @@ def get_existing_data(ws_music):
         'tracks': set(),  # (ArtistID, AlbumID, TrackName)
         'base': set(),    # (ArtistID, AlbumID, cleaned base title)
         'last_played': 0,
+        'albums': {},     # (ArtistID, album_match_key(AlbumName)) -> (AlbumID, AlbumName)
     }
 
     for row in ws_music.get_all_records():
@@ -76,6 +86,9 @@ def get_existing_data(ws_music):
         existing['tracks'].add((artist_id, album_id, track_name))
         existing['base'].add(base_key(artist_id, album_id, track_name))
         existing['last_played'] = max(existing['last_played'], to_timestamp(row['LastPlayed']))
+        existing['albums'].setdefault(
+            (artist_id, album_match_key(str(row['AlbumName']))), (album_id, str(row['AlbumName']))
+        )
 
     return existing
 
@@ -119,10 +132,8 @@ def upload_data(ws_music, dry_run=False):
 
             duration = listen['duration']
             if not duration:
-                # Album tracklist, from MusicBrainz (cached per run)
-                album = fetch_album(listen['artist'], listen['album'], listen['release_mbid'])
                 duration = next(
-                    (t['duration'] for t in album['tracks']
+                    (t['duration'] for t in album_tracks(listen)
                      if base_key(artist_info['id'], album_info['id'], t['name']) == track_base),
                     0,
                 )
@@ -153,10 +164,9 @@ def upload_data(ws_music, dry_run=False):
     for listen in new_albums.values():
         try:
             artist_info, album_info = listen['artist_info'], listen['album_info']
-            album = fetch_album(listen['artist'], listen['album'], listen['release_mbid'])
 
             # Add the rest of the album (playcount left blank: not listened)
-            for album_track in album['tracks']:
+            for album_track in album_tracks(listen):
                 album_track_key = (artist_info['id'], album_info['id'], album_track['name'])
                 album_track_base = base_key(artist_info['id'], album_info['id'], album_track['name'])
                 if album_track_key in existing['tracks'] or album_track_base in existing['base']:
