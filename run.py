@@ -1,3 +1,4 @@
+import argparse
 import re
 import time
 from collections import Counter
@@ -42,9 +43,12 @@ def get_album_info(artist_id, album_name):
 
 
 def base_key(artist_id, album_id, track_name):
-    """Same song regardless of '- Remastered 2009' / '(feat. X)' suffixes, so
-    the streaming service's title and MusicBrainz's title don't both get a row."""
-    return (artist_id, album_id, clean_name(base_track_title(track_name)))
+    """Same song regardless of '- Remastered 2009' / '(feat. X)' suffixes,
+    spacing and punctuation ("Pipeline/Kill Time" vs "Pipeline / Kill Time"),
+    so the streaming service's title and MusicBrainz's don't both get a row.
+    Only for comparing: IDs still come from clean_name()."""
+    squashed = re.sub(r'[\W_]+', '', base_track_title(str(track_name)).lower())
+    return (artist_id, album_id, squashed)
 
 
 def to_timestamp(value):
@@ -76,7 +80,7 @@ def get_existing_data(ws_music):
     return existing
 
 
-def upload_data(ws_music):
+def upload_data(ws_music, dry_run=False):
     """Main function to process and upload data"""
     existing = get_existing_data(ws_music)
     since = (existing['last_played'] or int(time.time())) - LOOKBACK_SECONDS
@@ -97,7 +101,11 @@ def upload_data(ws_music):
 
     play_counts = Counter(listen['key'] for listen in listens)
     new_tracks = []
+    new_albums = {}  # album_info['id'] -> listen, for the tracklist pass
 
+    # Pass 1: every listened track that isn't in the sheet yet. Done before
+    # filling in albums, so a song listened to in this batch always gets its
+    # own row (with LastPlayed/PlayCount) instead of being taken for filler.
     for listen in listens:
         try:
             artist_info, album_info = listen['artist_info'], listen['album_info']
@@ -109,13 +117,10 @@ def upload_data(ws_music):
             if track_key in existing['tracks'] or track_base in existing['base']:
                 continue
 
-            # Album tracklist, from MusicBrainz (genre/release year are
-            # album-level and live on the Albums tab, not here -- see
-            # enrich_albums.py)
-            album = fetch_album(listen['artist'], listen['album'], listen['release_mbid'])
-
             duration = listen['duration']
             if not duration:
+                # Album tracklist, from MusicBrainz (cached per run)
+                album = fetch_album(listen['artist'], listen['album'], listen['release_mbid'])
                 duration = next(
                     (t['duration'] for t in album['tracks']
                      if base_key(artist_info['id'], album_info['id'], t['name']) == track_base),
@@ -132,10 +137,23 @@ def upload_data(ws_music):
                 '',  # Empty rating
                 str(listen['listened_at']),
                 '',  # Notes
-                play_counts[track_key]
+                str(play_counts[track_key])  # text, as the Last.fm version wrote it
             ])
             existing['tracks'].add(track_key)
             existing['base'].add(track_base)
+            new_albums.setdefault(album_info['id'], listen)
+
+        except Exception as e:
+            print(f"Error processing track: {e}")
+            continue
+
+    # Pass 2: the rest of each album a new track came from, with the
+    # tracklist from MusicBrainz (genre/release year are album-level and live
+    # on the Albums tab, not here -- see enrich_albums.py)
+    for listen in new_albums.values():
+        try:
+            artist_info, album_info = listen['artist_info'], listen['album_info']
+            album = fetch_album(listen['artist'], listen['album'], listen['release_mbid'])
 
             # Add the rest of the album (playcount left blank: not listened)
             for album_track in album['tracks']:
@@ -163,15 +181,27 @@ def upload_data(ws_music):
             print(f"Error processing track: {e}")
             continue
 
+    # Sort by timestamp to keep recent plays first
+    new_tracks.sort(key=lambda x: x[7] or "0", reverse=True)
+
+    if dry_run:
+        for row in new_tracks:
+            print("  would add:", row)
+        print(f"Dry run: would add {len(new_tracks)} new tracks; nothing written.")
+        return
+
     # Batch add new tracks
     if new_tracks:
-        # Sort by timestamp to keep recent plays first
-        new_tracks.sort(key=lambda x: x[7] or "0", reverse=True)
         ws_music.append_rows(new_tracks)
 
     print(f"Added {len(new_tracks)} new tracks")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Append new listens to the Music tab.")
+    parser.add_argument('--dry-run', action='store_true',
+                        help="Print the rows that would be added without touching the sheet.")
+    args = parser.parse_args()
+
     ss = open_spreadsheet()
-    upload_data(setup_worksheet(ss, SHEET_MUSIC, MUSIC_HEADERS))
+    upload_data(setup_worksheet(ss, SHEET_MUSIC, MUSIC_HEADERS), dry_run=args.dry_run)

@@ -1,18 +1,21 @@
 import argparse
+import time
 
 import gspread
 
 from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS
 from musicbrainz import compute_decade, fetch_album
-from sheets import chunked, ensure_headers, open_spreadsheet, write_batch
+from sheets import ensure_headers, open_spreadsheet, write_batch
 
-CHUNK_SIZE = 200
+WRITE_BATCH_CELLS = 300  # cells buffered between sheet writes
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Backfill Genre/ReleaseYear/Decade for the existing Albums tab "
-                     "(columns appended after whatever is already there)."
+        description="Fill in Genre/ReleaseYear/Decade on the existing Albums tab "
+                     "(columns appended after whatever is already there). Only empty "
+                     "cells are written: values already in the sheet are never "
+                     "replaced or cleared."
     )
     parser.add_argument(
         '--dry-run', action='store_true',
@@ -21,6 +24,11 @@ def parse_args():
     parser.add_argument(
         '--limit', type=int, default=None,
         help="Only process this many pending (not-yet-enriched) rows."
+    )
+    parser.add_argument(
+        '--max-minutes', type=float, default=None,
+        help="Stop looking albums up after this many minutes; the rest stays "
+             "pending for the next run."
     )
     return parser.parse_args()
 
@@ -43,67 +51,87 @@ def main():
 
     values = ws_albums.get_all_values()
 
-    pending_rows = []  # list of (row_number, artist_name, album_name)
+    def cell(row, col_1based):
+        idx0 = col_1based - 1
+        return row[idx0] if idx0 < len(row) else ''
+
+    pending_rows = []  # (row_number, artist_name, album_name, [genre, year, decade])
     for i, row in enumerate(values[1:], start=2):
         album_name = row[0] if len(row) > 0 else ''
         artist_name = row[1] if len(row) > 1 else ''
         if not album_name:
             continue
 
-        def filled(col_1based):
-            idx0 = col_1based - 1
-            return idx0 < len(row) and row[idx0] not in ('', None)
-
-        if filled(genre_col) and filled(year_col) and filled(decade_col):
+        current = [cell(row, genre_col), cell(row, year_col), cell(row, decade_col)]
+        if all(current):
             continue
 
-        pending_rows.append((i, artist_name, album_name))
+        pending_rows.append((i, artist_name, album_name, current))
 
+    # New albums land at the bottom (the tab follows the Music tab's order):
+    # do them first, so a backlog of old rows never delays today's albums.
+    pending_rows.reverse()
     total_pending = len(pending_rows)
     if args.limit is not None:
         pending_rows = pending_rows[:args.limit]
+    deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
 
-    print(f"{total_pending} album row(s) pending; processing {len(pending_rows)} now "
-          f"in chunks of {CHUNK_SIZE}.")
+    print(f"{total_pending} album row(s) pending; processing up to {len(pending_rows)} "
+          f"now, newest first"
+          + (f", for at most {args.max_minutes:g} min." if deadline else "."))
 
-    api_calls = 0
-    written = 0
+    lookups = 0
+    processed = 0
+    filled_rows = 0
+    filled_cells = 0
+    batch = []
 
-    for chunk in chunked(pending_rows, CHUNK_SIZE):
-        chunk_updates = []  # list of (row_number, [genre, year, decade])
+    def flush():
+        if batch and not args.dry_run:
+            write_batch(ws_albums, batch)
+        batch.clear()
 
-        for row_number, artist_name, album_name in chunk:
+    for row_number, artist_name, album_name, current in pending_rows:
+        if deadline and time.monotonic() > deadline:
+            print("Time limit reached; the remaining rows stay pending for the next run.")
+            break
+
+        genre, year, decade = current
+        if not genre or not year:  # a missing Decade alone comes from the year
             album = fetch_album(artist_name, album_name)
-            genre, year = album['genre'], album['year']
-            decade = compute_decade(year)
-            api_calls += 1
+            lookups += 1
+            genre = genre or album['genre']
+            year = year or album['year']
+        decade = decade or compute_decade(year)
 
-            chunk_updates.append((row_number, [genre, year, decade]))
-            print(f"  row {row_number}: {artist_name} - {album_name} "
-                  f"-> genre={genre!r} year={year!r} decade={decade!r}")
-
-        if args.dry_run:
-            continue
-
-        batch_data = []
-        for row_number, values3 in chunk_updates:
-            range_name = (
-                gspread.utils.rowcol_to_a1(row_number, genre_col)
-                + ":"
-                + gspread.utils.rowcol_to_a1(row_number, decade_col)
+        updates = [
+            (col, name, new)
+            for col, name, old, new in (
+                (genre_col, 'Genre', current[0], genre),
+                (year_col, 'ReleaseYear', current[1], year),
+                (decade_col, 'Decade', current[2], decade),
             )
-            batch_data.append({'range': range_name, 'values': [values3]})
-        write_batch(ws_albums, batch_data)
-        written += len(chunk_updates)
-        print(f"  -> wrote {written}/{len(pending_rows)} row(s) so far.")
+            if not old and new
+        ]
+        processed += 1
+        print(f"  row {row_number}: {artist_name} - {album_name} -> "
+              + (", ".join(f"{name}={new!r}" for _, name, new in updates) or "nothing found"))
 
-    print(f"\n{len(pending_rows)} row(s) processed "
-          f"({api_calls} MusicBrainz album lookup(s)).")
+        for col, _, new in updates:
+            batch.append({'range': gspread.utils.rowcol_to_a1(row_number, col),
+                          'values': [[new]]})
+        if updates:
+            filled_rows += 1
+            filled_cells += len(updates)
+        if len(batch) >= WRITE_BATCH_CELLS:
+            flush()
 
+    flush()
+
+    print(f"\n{processed} row(s) processed ({lookups} MusicBrainz album lookup(s)); "
+          f"{filled_rows} row(s) got {filled_cells} new cell(s).")
     if args.dry_run:
         print("Dry run: nothing written to the sheet.")
-    else:
-        print(f"Wrote {written} row(s) to the sheet.")
 
 
 if __name__ == "__main__":

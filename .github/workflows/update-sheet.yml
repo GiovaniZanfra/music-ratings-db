@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '50 2 * * *'  # 23:50 in Brasília (UTC-3)
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Test run: only print what would be written, save nothing to the sheet'
+        type: boolean
+        default: false
 
 jobs:
   update:
@@ -27,7 +32,9 @@ jobs:
         run: printf '%s' "$GCP_SA_JSON" > lastfm-to-sheets-ed442fe7881c.json
 
       - name: Ingest recent tracks
-        run: python run.py
+        run: python run.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
+      # MusicBrainz allows ~1 request/s, so a big backlog of albums is spread
+      # over several daily runs instead of hitting the job's 120-minute limit.
       - name: Enrich albums
-        run: python enrich_albums.py
+        run: python enrich_albums.py ${{ inputs.dry_run && '--dry-run --limit 40' || '--max-minutes 60' }}

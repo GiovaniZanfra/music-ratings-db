@@ -63,8 +63,8 @@ def _get(path, **params):
 
 _TRACK_SUFFIX = re.compile(
     r"""\s*(?:
-        [-–]\s*[^-–()\[\]]*\bremaster(?:ed)?\b[^-–()\[\]]*              # - Remastered 2009
-      | [(\[][^()\[\]]*\bremaster(?:ed)?\b[^()\[\]]*[)\]]               # (2011 Remaster)
+        [-–]\s*[^-–()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^-–()\[\]]*  # - Remastered 2009
+      | [(\[][^()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
       | [(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
     )\s*$""",
     re.IGNORECASE | re.VERBOSE,
