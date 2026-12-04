@@ -4,14 +4,27 @@ on:
   schedule:
     - cron: '50 2 * * *'  # 23:50 in Brasília (UTC-3)
   workflow_dispatch:
+    inputs:
+      add_albums:
+        description: 'Albums to add with all their tracks: "Artist - Album (Year)", one per line or separated by ;'
+        type: string
+        default: ''
+      refresh_albums:
+        description: 'Rewrite Genre/ReleaseYear/Decade of EVERY album from MusicBrainz, clearing what it does not know (takes ~2h30)'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Test run: only print what would be written, save nothing to the sheet'
+        type: boolean
+        default: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: ${{ inputs.refresh_albums && 330 || 120 }}
     env:
       PYTHONUNBUFFERED: '1'
-      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,7 +41,22 @@ jobs:
         run: printf '%s' "$GCP_SA_JSON" > lastfm-to-sheets-ed442fe7881c.json
 
       - name: Ingest recent tracks
-        run: python run.py
+        run: python run.py $([ "$DRY_RUN" = true ] && echo --dry-run)
 
+      - name: Add albums
+        if: ${{ inputs.add_albums }}
+        env:
+          ALBUMS: ${{ inputs.add_albums }}
+        run: python add_albums.py $([ "$DRY_RUN" = true ] && echo --dry-run)
+
+      # MusicBrainz allows ~1 request/s, so a big backlog of albums is spread
+      # over several daily runs instead of hitting the job's time limit. A
+      # refresh looks every album up again, so it runs to the end instead.
       - name: Enrich albums
-        run: python enrich_albums.py
+        env:
+          REFRESH: ${{ inputs.refresh_albums }}
+        run: |
+          args="--max-minutes 60"
+          if [ "$REFRESH" = true ]; then args="--refresh"; fi
+          if [ "$DRY_RUN" = true ]; then args="$args --dry-run --limit 40"; fi
+          python enrich_albums.py $args

@@ -10,9 +10,12 @@ if os.path.exists(_ENV_FILE):
                 key, value = line.split('=', 1)
                 os.environ.setdefault(key.strip(), value.strip())
 
-USER = "gigs12345678"
-API_KEY = os.environ["LASTFM_API_KEY"]
-URL = "http://ws.audioscrobbler.com/2.0/"
+# Listening history comes from ListenBrainz (public, no key needed); album
+# metadata from MusicBrainz.
+LISTENBRAINZ_USER = os.environ.get("LISTENBRAINZ_USER", "giogio")
+# MusicBrainz asks for a User-Agent naming the app, ideally with a contact
+# (email or URL) in parentheses: "app/1.0 ( you@example.com )".
+MUSICBRAINZ_USER_AGENT = os.environ.get("MUSICBRAINZ_USER_AGENT", "music-sheet-sync/1.0")
 
 SCOPE = [
     'https://spreadsheets.google.com/feeds',
@@ -35,7 +38,7 @@ MUSIC_HEADERS = [
     'Rating',
     'LastPlayed',
     'Notes',
-    'PlayCount',  # per-track, from track.getInfo(username=...)
+    'PlayCount',  # plays of the track among the listens read in that run
 ]
 
 # Appended to whatever header row the Albums tab already has (AlbumName,
