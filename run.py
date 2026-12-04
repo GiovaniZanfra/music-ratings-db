@@ -52,9 +52,11 @@ def base_key(artist_id, album_id, track_name):
 
 
 def album_tracks(listen):
-    """Tracklist of the listen's album, from MusicBrainz (cached per run)."""
+    """Tracklist of the listen's album, from MusicBrainz (cached per run).
+    The songs listened to from it pick between same-named albums."""
     try:
-        return fetch_album(listen['artist'], listen['album'], listen['release_mbid'])['tracks']
+        return fetch_album(listen['artist'], listen['album'], listen['release_mbid'],
+                           known_tracks=listen.get('album_songs', ()))['tracks']
     except MusicBrainzUnavailable as e:
         print(f"  MusicBrainz unavailable for {listen['artist']} - {listen['album']}: {e}")
         return []
@@ -111,6 +113,12 @@ def upload_data(ws_music, dry_run=False):
         listen['key'] = (artist_info['id'], album_info['id'], listen['track'])
         listens.append(listen)
     print(f"Read {len(listens)} listen(s) from ListenBrainz since {since_text}.")
+
+    songs_by_album = {}
+    for listen in listens:
+        songs_by_album.setdefault(listen['album_info']['id'], []).append(listen['track'])
+    for listen in listens:
+        listen['album_songs'] = songs_by_album[listen['album_info']['id']]
 
     play_counts = Counter(listen['key'] for listen in listens)
     new_tracks = []

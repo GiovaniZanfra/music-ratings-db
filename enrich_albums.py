@@ -3,8 +3,8 @@ import time
 
 import gspread
 
-from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS
-from musicbrainz import MusicBrainzUnavailable, compute_decade, fetch_album
+from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS, SHEET_MUSIC
+from musicbrainz import MusicBrainzUnavailable, compute_decade, fetch_album, normalize
 from sheets import ensure_headers, open_spreadsheet, write_batch
 
 WRITE_BATCH_CELLS = 300  # cells buffered between sheet writes
@@ -40,6 +40,21 @@ def parse_args():
     return parser.parse_args()
 
 
+def album_songs(ss):
+    """(artist, album) -> song titles on the Music tab, to tell apart
+    same-named albums ("Tim Maia" 1970 vs 1971 vs ...)."""
+    rows = ss.worksheet(SHEET_MUSIC).get_all_values()
+    if not rows:
+        return {}
+    header = rows[0]
+    artist_i, album_i, track_i = (header.index(c) for c in ('ArtistName', 'AlbumName', 'TrackName'))
+    songs = {}
+    for row in rows[1:]:
+        if len(row) > max(artist_i, album_i, track_i):
+            songs.setdefault((normalize(row[artist_i]), normalize(row[album_i])), []).append(row[track_i])
+    return songs
+
+
 def main():
     args = parse_args()
     ss = open_spreadsheet()
@@ -57,6 +72,7 @@ def main():
     decade_col = headers.index('Decade') + 1
 
     values = ws_albums.get_all_values()
+    songs = album_songs(ss)
 
     def cell(row, col_1based):
         idx0 = col_1based - 1
@@ -109,7 +125,10 @@ def main():
         genre, year, decade = current
         if args.refresh or not genre or not year:  # a missing Decade alone comes from the year
             try:
-                album = fetch_album(artist_name, album_name, with_tracks=False)
+                album = fetch_album(
+                    artist_name, album_name, with_tracks=False,
+                    known_tracks=songs.get((normalize(artist_name), normalize(album_name)), ()),
+                )
             except MusicBrainzUnavailable as e:
                 errors += 1
                 consecutive_errors += 1

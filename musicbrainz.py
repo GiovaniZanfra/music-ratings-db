@@ -16,10 +16,12 @@ MIN_INTERVAL = 1.1  # seconds between requests
 MAX_RETRIES = 5
 MAX_GENRES = 5
 SEARCH_LIMIT = 25
+MAX_SAME_NAME = 8  # same-named albums compared by tracklist (2 requests each)
 RELEASE_INC = "recordings release-groups genres artist-credits"
 
 _last_request = 0.0
 _album_cache = {}
+_original_cache = {}
 _artist_genre_cache = {}
 
 EMPTY_ALBUM = {"tracks": [], "genre": "", "year": ""}
@@ -144,8 +146,21 @@ def _credit_names(entity):
 
 
 def _artist_matches(artist, entity):
-    wanted, credited = normalize(artist), normalize(_credit_names(entity))
-    return bool(wanted) and (wanted in credited or credited in wanted)
+    """The name as credited on the album ('Eno') or the artist's own ('Brian Eno')."""
+    wanted = normalize(artist)
+    if not wanted:
+        return False
+    credits = entity.get("artist-credit", [])
+    names = [_credit_names(entity), " ".join((c.get("artist") or {}).get("name", "") for c in credits)]
+    names += [(c.get("artist") or {}).get("name", "") for c in credits]
+    return any(
+        name and (wanted in name or name in wanted)
+        for name in map(normalize, names)
+    )
+
+
+def _track_key(title):
+    return re.sub(r"[\W_]+", "", base_track_title(title).lower())
 
 
 def _title_candidates(album):
@@ -158,17 +173,20 @@ def _title_candidates(album):
     return candidates
 
 
-def _find_release_group(artist, album, year=None):
+def _find_release_group(artist, album, year=None, known_tracks=()):
     """Best matching release group (the album as a work, all its editions),
     or None.
 
     With a `year`, only groups first released that year (or one year either
     side) count, so "Roberto Carlos (1971)" doesn't land on another of his
-    self-titled albums. Then prefers an exact title, the album type and the
-    earliest release.
+    self-titled albums. Several left (Tim Maia has eight albums called "Tim
+    Maia") and `known_tracks` given: the one whose original tracklist shares
+    the most of those songs. Otherwise prefers an exact title, a plain album
+    (not an EP, single, compilation or live record) and the earliest release.
     """
     for title in _title_candidates(album):
-        query = f'releasegroup:"{_escape(title)}" AND artist:"{_escape(artist)}"'
+        query = (f'releasegroup:"{_escape(title)}" AND '
+                 f'(artist:"{_escape(artist)}" OR artistname:"{_escape(artist)}")')
         data = _get("release-group", query=query, limit=SEARCH_LIMIT)
         if not data:
             continue
@@ -192,25 +210,50 @@ def _find_release_group(artist, album, year=None):
                 distance,
                 normalize(group.get("title")) != normalize(album),
                 group.get("primary-type") != "Album",
+                bool(group.get("secondary-types")),
                 first or "9999",
                 -int(group.get("score", 0)),
             )
             matches.append((rank, group))
 
         if matches:
-            return min(matches, key=lambda match: match[0])[1]
+            ranked = [group for _, group in sorted(matches, key=lambda match: match[0])]
+            if len(ranked) > 1 and known_tracks:
+                by_tracks = _pick_by_tracks(ranked, known_tracks)
+                if by_tracks:
+                    return by_tracks
+            return ranked[0]
     return None
 
 
-def _original_release_id(group_id):
-    """The group's earliest official release: the original tracklist rather
-    than a reissue with bonus tracks."""
-    for params in ({"status": "official"}, {}):
-        data = _get("release", **{"release-group": group_id, "limit": 100, **params}) or {}
-        releases = data.get("releases") or []
-        if releases:
-            return min(releases, key=lambda r: (r.get("date") or "9999", r["id"]))["id"]
-    return None
+def _pick_by_tracks(groups, known_tracks):
+    """The group whose original tracklist shares the most songs with
+    `known_tracks`, or None when none shares any."""
+    wanted = {_track_key(t) for t in known_tracks if t}
+    best, best_overlap = None, 0
+    for group in groups[:MAX_SAME_NAME]:
+        release = _original_release(group["id"]) or {}
+        names = {_track_key(track.get("title", ""))
+                 for medium in release.get("media", []) for track in medium.get("tracks", [])}
+        overlap = len(wanted & names)
+        if overlap > best_overlap:
+            best, best_overlap = group, overlap
+    return best
+
+
+def _original_release(group_id):
+    """The group's earliest official release, with tracklist: the original
+    edition rather than a reissue with bonus tracks. Cached per run."""
+    if group_id not in _original_cache:
+        release_id = None
+        for params in ({"status": "official"}, {}):
+            data = _get("release", **{"release-group": group_id, "limit": 100, **params}) or {}
+            releases = data.get("releases") or []
+            if releases:
+                release_id = min(releases, key=lambda r: (r.get("date") or "9999", r["id"]))["id"]
+                break
+        _original_cache[group_id] = _get(f"release/{release_id}", inc=RELEASE_INC) if release_id else None
+    return _original_cache[group_id]
 
 
 def _genres_text(genres):
@@ -260,13 +303,15 @@ def _group_summary(group):
     return {"tracks": [], "genre": genre, "year": year}
 
 
-def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True):
+def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True, known_tracks=()):
     """Tracklist, genre and release year of an album.
 
     `release_mbid` (from a listen) is used when its title matches `album`:
     that is the edition actually played. Otherwise the album is searched by
     name (and `year`, when known) and the tracklist comes from its original
-    edition. `with_tracks=False` skips the tracklist (fewer requests).
+    edition. `known_tracks` (song titles already known to be on the album)
+    picks between same-named albums. `with_tracks=False` skips the tracklist
+    (fewer requests).
 
     Returns empty values when MusicBrainz doesn't know the album, and raises
     MusicBrainzUnavailable when it can't be asked. Cached per run.
@@ -283,12 +328,11 @@ def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True):
             result = _parse_release(release)
 
     if result is None:
-        group = _find_release_group(artist, album, year)
+        group = _find_release_group(artist, album, year, known_tracks)
         if group is None:
             result = dict(EMPTY_ALBUM)
         elif with_tracks:
-            release_id = _original_release_id(group["id"])
-            release = _get(f"release/{release_id}", inc=RELEASE_INC) if release_id else None
+            release = _original_release(group["id"])
             result = _parse_release(release) if release else _group_summary(group)
         else:
             result = _group_summary(group)
