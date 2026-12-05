@@ -239,16 +239,39 @@ def print_report(report, n_updates, music_deleted, albums_deleted):
           f"{sum(len(s) for _, _, _, s in report)} variant(s) left alone.")
 
 
-def diagnose(music, albums, shown):
+def diagnose(music, albums, raw_albums):
     """Print how the Albums tab differs from what plan() expects."""
     header = music[0]
     col = {name: header.index(name) for name in ('AlbumName', 'ArtistName')}
     rows = [r + [''] * (len(header) - len(r)) for r in music[1:]]
     mine = album_list(rows, col)
     theirs = [(r[0], r[1] if len(r) > 1 else '') for r in albums[1:] if r and r[0]]
-    print(f"Albums A1:B2 formulas: {[r[:2] for r in albums[:2]]}")
-    formulas = [(i + 1, r[0]) for i, r in enumerate(albums) if r and str(r[0]).startswith('=')]
-    print(f"Formulas in column A: {formulas[:10]}")
+    print(f"Albums header: {raw_albums[0]}")
+    for c in range(len(raw_albums[0])):
+        cells = [(i + 1, r[c]) for i, r in enumerate(raw_albums) if len(r) > c and str(r[c]).startswith('=')]
+        if cells:
+            print(f"  column {c + 1}: {len(cells)} formula(s), first {cells[:2]}")
+    hypotheses = {}
+    by_name, by_lower = OrderedDict(), OrderedDict()
+    for r in rows:
+        if r[col['AlbumName']]:
+            by_name.setdefault(r[col['AlbumName']], r[col['ArtistName']])
+            by_lower.setdefault(r[col['AlbumName']].lower(), (r[col['AlbumName']], r[col['ArtistName']]))
+    hypotheses['unique album name'] = list(by_name.items())
+    hypotheses['unique album name, any case'] = list(by_lower.values())
+    pairs_lower = OrderedDict()
+    for r in rows:
+        if r[col['AlbumName']]:
+            pairs_lower.setdefault((r[col['AlbumName']].lower(), r[col['ArtistName']].lower()),
+                                   (r[col['AlbumName']], r[col['ArtistName']]))
+    hypotheses['unique album+artist, any case'] = list(pairs_lower.values())
+    theirs_ = [(r[0], r[1] if len(r) > 1 else '') for r in albums[1:] if r and r[0]]
+    for name, h in hypotheses.items():
+        names_ok = [a for a, _ in h] == [a for a, _ in theirs_]
+        first = next((i for i, (x, y) in enumerate(zip(theirs_, h)) if x != y), None)
+        print(f"  hypothesis {name!r}: {len(h)} albums, names match={names_ok}, "
+              f"pairs match={h == theirs_}, first difference at row {None if first is None else first + 2}"
+              + (f": {theirs_[first]} vs {h[first]}" if first is not None else ""))
     print(f"{len(theirs)} albums listed, {len(mine)} expected; "
           f"{len(set(theirs) - set(mine))} only on Albums, {len(set(mine) - set(theirs))} only expected.")
     print("  only on Albums:", sorted(set(theirs) - set(mine))[:15])
@@ -279,13 +302,14 @@ def main():
     albums = ws_albums.get_all_values(value_render_option=ValueRenderOption.formula)
     # The formula itself sits in A2: read what it shows for columns A:B.
     shown = ws_albums.get_all_values()
+    raw_albums = [list(r) for r in albums]
     for i, row in enumerate(albums):
         row[:2] = (shown[i] + ['', ''])[:2] if i < len(shown) else ['', '']
 
     try:
         updates, music_deleted, albums_deleted, expected, report = plan(music, albums)
     except LayoutMismatch:
-        diagnose(music, albums, shown)
+        diagnose(music, albums, raw_albums)
         raise
     print_report(report, len(updates), music_deleted, albums_deleted)
     if args.dry_run or not (updates or music_deleted or albums_deleted):
