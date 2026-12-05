@@ -239,6 +239,33 @@ def print_report(report, n_updates, music_deleted, albums_deleted):
           f"{sum(len(s) for _, _, _, s in report)} variant(s) left alone.")
 
 
+def diagnose(music, albums, shown):
+    """Print how the Albums tab differs from what plan() expects."""
+    header = music[0]
+    col = {name: header.index(name) for name in ('AlbumName', 'ArtistName')}
+    rows = [r + [''] * (len(header) - len(r)) for r in music[1:]]
+    mine = album_list(rows, col)
+    theirs = [(r[0], r[1] if len(r) > 1 else '') for r in albums[1:] if r and r[0]]
+    print(f"Albums A1:B2 formulas: {[r[:2] for r in albums[:2]]}")
+    formulas = [(i + 1, r[0]) for i, r in enumerate(albums) if r and str(r[0]).startswith('=')]
+    print(f"Formulas in column A: {formulas[:10]}")
+    print(f"{len(theirs)} albums listed, {len(mine)} expected; "
+          f"{len(set(theirs) - set(mine))} only on Albums, {len(set(mine) - set(theirs))} only expected.")
+    print("  only on Albums:", sorted(set(theirs) - set(mine))[:15])
+    print("  only expected: ", sorted(set(mine) - set(theirs))[:15])
+    first = next((i for i, (x, y) in enumerate(zip(theirs, mine)) if x != y), None)
+    if first is not None:
+        print(f"From Albums row {first + 2}:")
+        for i in range(first, min(first + 8, max(len(theirs), len(mine)))):
+            a = theirs[i] if i < len(theirs) else None
+            b = mine[i] if i < len(mine) else None
+            print(f"  row {i + 2}: albums={a}  expected={b}")
+        where = {k: i for i, k in enumerate(mine)}
+        pos = [where.get(k) for k in theirs[first:first + 30]]
+        print(f"  their next albums sit at these expected positions: {pos}")
+    print(f"Music rows: {len(rows)}; header: {header}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Merge duplicate albums on the Music tab.")
     parser.add_argument('--dry-run', action='store_true',
@@ -255,7 +282,11 @@ def main():
     for i, row in enumerate(albums):
         row[:2] = (shown[i] + ['', ''])[:2] if i < len(shown) else ['', '']
 
-    updates, music_deleted, albums_deleted, expected, report = plan(music, albums)
+    try:
+        updates, music_deleted, albums_deleted, expected, report = plan(music, albums)
+    except LayoutMismatch:
+        diagnose(music, albums, shown)
+        raise
     print_report(report, len(updates), music_deleted, albums_deleted)
     if args.dry_run or not (updates or music_deleted or albums_deleted):
         if args.dry_run:
