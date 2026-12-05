@@ -9,6 +9,8 @@ Keeps the `music_db_ratings` Google Sheet up to date with what I listen to
 - `enrich_albums.py`: fills empty `Genre`, `ReleaseYear` and `Decade` cells on
   the `Albums` tab from MusicBrainz (newest albums first, 60 minutes a night).
 - `add_albums.py`: adds whole albums to the `Music` tab from a list.
+- `app/`: phone app (installable web app, Next.js on Vercel) to rate tracks and
+  browse albums and stats; it writes only the `Rating` column. See `app/README.md`.
 
 Neither API needs a key. ListenBrainz only sees what a player sends it: connect
 Spotify (or another scrobbler) in the ListenBrainz settings, under
