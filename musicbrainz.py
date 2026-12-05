@@ -116,9 +116,25 @@ def _loose(title):
     return normalize(_strip_all(_ANY_TRAILING_PARENS, base_album_title(title)))
 
 
+# Edition decorations only: what tells two names of ONE album apart. Unlike
+# _loose() (good enough to search MusicBrainz, where songs and years then
+# pick the album), "(Vol. 2)", "(1974)" or "(Live)" are kept: those name
+# different albums.
+_EDITION_SUFFIX = re.compile(
+    r"""\s*(?:
+        [-–]\s*[^-–()\[\]]*\b(?:%(words)s)[^-–()\[\]]*
+      | [(\[][^()\[\]]*\b(?:%(words)s)[^()\[\]]*[)\]]
+    )\s*$""" % {'words': r"remaster\w*|deluxe|edition|edi[çc][ãa]o|expanded|extended|anniversary"
+                          r"|anivers[áa]rio|bonus|legacy|archive|box\ set|reissue|version|vers[ãa]o"},
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
 def album_match_key(title):
-    """Same key for every edition's name: 'The Idiot (Deluxe)' ~ 'The Idiot'."""
-    return _loose(title)
+    """Same key for every edition's name of one album, for matching names
+    in the sheet: 'The Idiot (Deluxe)' ~ 'The Idiot', 'Preste atenção' ~
+    'Preste Atenção'; but 'Racional (Vol 1)' != 'Racional (Vol 2)'."""
+    return normalize(_strip_all(_EDITION_SUFFIX, title or ""))
 
 
 # --- Lookups ---------------------------------------------------------------
