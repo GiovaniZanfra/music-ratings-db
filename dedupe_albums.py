@@ -243,6 +243,10 @@ def main():
     albums = ws_albums.get_all_values(value_render_option=ValueRenderOption.formula)
     # The formula itself sits in A2: read what it shows for columns A:B.
     shown = ws_albums.get_all_values()
+
+    def text(v):  # typed-in numbers come back as numbers
+        return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+    albums = [[text(v) for v in row] for row in albums]
     for i, row in enumerate(albums):
         row[:2] = (shown[i] + ['', ''])[:2] if i < len(shown) else ['', '']
 
