@@ -77,6 +77,7 @@ def get_existing_data(ws_music):
         'base': set(),    # (ArtistID, AlbumID, cleaned base title)
         'last_played': 0,
         'albums': {},     # (ArtistID, album_match_key(AlbumName)) -> (AlbumID, AlbumName)
+        'artists': {},    # ArtistID -> ArtistName as first written in the sheet
     }
 
     for row in ws_music.get_all_records():
@@ -91,8 +92,32 @@ def get_existing_data(ws_music):
         existing['albums'].setdefault(
             (artist_id, album_match_key(str(row['AlbumName']))), (album_id, str(row['AlbumName']))
         )
+        existing['artists'].setdefault(artist_id, str(row['ArtistName']))
 
     return existing
+
+
+def known_or_new(existing, artist_name, album_name):
+    """Artist and album as the sheet already has them, else new ones.
+
+    Players spell the same album differently ("Preste Atenção" / "Preste
+    atenção", "Masterpiece" / "Masterpiece (2023 Remaster)"), and the Albums
+    tab lists every distinct name. So a listen of an album already in the
+    sheet -- under any edition's name -- reuses its AlbumID and AlbumName,
+    and the artist keeps the name it was first written with. Albums first
+    seen in this run are remembered too, so two spellings in one batch give
+    one album."""
+    artist_info = get_artist_info(artist_name)
+    artist_info['name'] = existing['artists'].setdefault(artist_info['id'], artist_info['name'])
+
+    match = album_match_key(album_name)
+    known = existing['albums'].get((artist_info['id'], match)) if match else None
+    if known:
+        return artist_info, {'id': known[0], 'name': known[1]}
+    album_info = get_album_info(artist_info['id'], album_name)
+    if match:
+        existing['albums'][(artist_info['id'], match)] = (album_info['id'], album_info['name'])
+    return artist_info, album_info
 
 
 def upload_data(ws_music, dry_run=False):
@@ -106,8 +131,7 @@ def upload_data(ws_music, dry_run=False):
         listen = parse_listen(raw)
         if not listen['artist'] or not listen['track'] or not listen['album']:
             continue
-        artist_info = get_artist_info(listen['artist'])
-        album_info = get_album_info(artist_info['id'], listen['album'])
+        artist_info, album_info = known_or_new(existing, listen['artist'], listen['album'])
         listen['artist_info'] = artist_info
         listen['album_info'] = album_info
         listen['key'] = (artist_info['id'], album_info['id'], listen['track'])
