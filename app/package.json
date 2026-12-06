@@ -1,0 +1,26 @@
+{
+  "name": "music-ratings-app",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "mock": "MOCK_SHEET=1 next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --conditions=react-server scripts/sheet.test.mts && tsx scripts/wire.test.mts",
+    "icons": "node scripts/make-icons.cjs"
+  },
+  "dependencies": {
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

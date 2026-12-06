@@ -1,0 +1,101 @@
+name: Send Google key to Vercel
+
+# The app (app/) is a Vercel project connected to this repo: Vercel itself
+# deploys every push to main. What Vercel can't get from GitHub is the Google
+# service account key, so this copies the GCP_SA_JSON secret into the
+# project's environment variables, redeploys production and checks that the
+# app reads the sheet. Run it by hand, once (again only if the key changes).
+#
+# Needs a VERCEL_TOKEN secret (vercel.com -> Account Settings -> Tokens).
+# The repo and these logs are public while the app has no login, so the
+# app's address is masked and never printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Vercel project name (as shown on the Vercel dashboard)'
+        type: string
+        default: 'music-ratings-db'
+
+jobs:
+  send-key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+      PROJECT: ${{ inputs.project }}
+    steps:
+      - name: Check secrets
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN is not set: add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if [ -z "$GCP_SA_JSON" ]; then
+            echo "::error::GCP_SA_JSON is not set."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Vercel CLI
+        run: npm install -g vercel@68
+
+      # The CLI's own output names the app's URLs, so it goes to files and is
+      # only shown, with URLs blanked out, when something fails.
+      - name: Save the key on the project
+        run: |
+          redact() { sed -E 's#https?://[^ ]+#<url>#g; s#[a-z0-9.-]+\.vercel\.app#<url>#g' "$1"; }
+          if ! printf '%s' "$GCP_SA_JSON" | vercel env add GCP_SA_JSON --environment production \
+                 --project "$PROJECT" --force --sensitive --yes --token "$VERCEL_TOKEN" > env.log 2>&1; then
+            redact env.log
+            echo "::error::Could not save GCP_SA_JSON on the Vercel project \"$PROJECT\" (is that its name?)."
+            exit 1
+          fi
+          echo "GCP_SA_JSON saved on project $PROJECT (production)."
+
+      - name: Redeploy production
+        run: |
+          redact() { sed -E 's#https?://[^ ]+#<url>#g; s#[a-z0-9.-]+\.vercel\.app#<url>#g' "$1"; }
+          mask() { for u in $(grep -Eo '[a-z0-9.-]+\.vercel\.app' "$1" | sort -u || true); do echo "::add-mask::$u"; done; }
+          vercel list "$PROJECT" --environment production --status READY -n 1 --token "$VERCEL_TOKEN" > list.log 2>&1 || true
+          mask list.log
+          last=$(grep -Eo 'https://[a-z0-9.-]+\.vercel\.app' list.log | head -1 || true)
+          if [ -z "$last" ]; then
+            redact list.log
+            echo "::error::No production deployment found to redeploy. On Vercel: Deployments -> the latest one -> Redeploy."
+            exit 1
+          fi
+          if ! vercel redeploy "$last" --environment production --token "$VERCEL_TOKEN" > new.txt 2> redeploy.log; then
+            mask redeploy.log; redact redeploy.log; exit 1
+          fi
+          mask new.txt
+          grep -Eo 'https://[a-z0-9.-]+\.vercel\.app' new.txt | tail -1 > deployment.txt || true
+          echo "Production redeployed with the key."
+
+      - name: Check the app reads the sheet
+        run: |
+          url=$(cat deployment.txt)
+          vercel inspect "$url" --json --token "$VERCEL_TOKEN" > inspect.json 2> /dev/null || true
+          # The production domain is the shortest *.vercel.app name of the deployment.
+          host=$(jq -r '[.. | strings | select(test("^(https://)?[a-z0-9-]+\\.vercel\\.app$")) | sub("^https://"; "")]
+                        | unique | sort_by(length) | .[0] // empty' inspect.json 2>/dev/null)
+          host=${host:-${url#https://}}
+          echo "::add-mask::$host"
+          code=$(curl -s -o library.json -w '%{http_code}' "https://$host/api/library")
+          if [ "$code" != 200 ]; then
+            hint=$(jq -r '.error // empty' library.json 2>/dev/null | sed -E 's#[a-z0-9.-]+\.vercel\.app#<url>#g')
+            [ "$code" = 401 ] && hint="the address checked is behind Vercel's login (deployment protection); open the app from the dashboard instead"
+            echo "::error::The app answered $code: $hint"
+            exit 1
+          fi
+          summary=$(jq -r '"\(([.groups[]?[4] | length] | add) // (.tracks | length)) tracks and \(.albums | length) albums read from the sheet"' library.json)
+          echo "$summary"
+          {
+            echo "### Key sent, app redeployed"
+            echo "$summary."
+          } >> "$GITHUB_STEP_SUMMARY"

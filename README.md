@@ -14,6 +14,8 @@ Keeps the `music_db_ratings` Google Sheet up to date with what I listen to
   into one, deleting the extra rows on `Music` and `Albums` together so album
   scores stay next to their album. Spellings with a rated song, or with a
   score or note on `Albums`, are left alone.
+- `app/`: phone app (installable web app, Next.js on Vercel) to rate tracks and
+  browse albums and stats; it writes only the `Rating` column. See `app/README.md`.
 
 Neither API needs a key. ListenBrainz only sees what a player sends it: connect
 Spotify (or another scrobbler) in the ListenBrainz settings, under
