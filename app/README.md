@@ -27,8 +27,7 @@ tela cheia, como um app.
 - Não mexe em cabeçalhos nem em outras colunas, então a ingestão diária
   (`run.py`, `enrich_albums.py`) segue igual, e o AppSheet continua
   funcionando ao lado.
-- A escala vem da planilha: 1 a 10, de 0,5 em 0,5 se já houver notas
-  quebradas. Para forçar outra, defina `RATING_MIN`, `RATING_MAX` e
+- A escala é de 0 a 5, de 0,25 em 0,25. Para usar outra, defina `RATING_MIN`, `RATING_MAX` e
   `RATING_STEP` na Vercel.
 - Guarda uma cópia da planilha no celular (compactada, ~1 MB para 20 mil
   músicas): abre na hora com ela enquanto busca a versão nova, e continua

@@ -73,7 +73,7 @@ assert.equal(lib.tracks[1].rating, null);
 assert.equal(lib.tracks[1].lastPlayed, null);
 assert.equal(lib.tracks[2].name, "1979");
 assert.equal(lib.tracks[2].rating, 8.5);
-assert.deepEqual(lib.scale, { min: 1, max: 10, step: 0.5 }, "half ratings in the sheet -> half steps");
+assert.deepEqual(lib.scale, { min: 0, max: 5, step: 0.25 }, "0-5 in quarter steps by default");
 assert.deepEqual(lib.albums[0], {
   album: "X", artist: "A", raw: 7.75, final: null, notes: "", genre: "rock, pop", year: 1999, decade: "1990s",
 });

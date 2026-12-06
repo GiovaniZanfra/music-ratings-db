@@ -749,8 +749,12 @@ select:focus-visible {
   font-weight: 650;
 }
 
+.rating-grid.halves {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .rating-grid.halves button {
-  height: 46px;
+  height: 44px;
   font-size: 17px;
 }
 
