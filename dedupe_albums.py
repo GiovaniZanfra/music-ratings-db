@@ -200,10 +200,15 @@ def plan(music, albums):
 
 
 def cell_request(sheet_id, row, column, value):
+    """A number is written as a number (a rating), anything else as text."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        entered = {'numberValue': value}
+    else:
+        entered = {'stringValue': str(value)}
     return {'updateCells': {
         'range': {'sheetId': sheet_id, 'startRowIndex': row - 1, 'endRowIndex': row,
                   'startColumnIndex': column - 1, 'endColumnIndex': column},
-        'rows': [{'values': [{'userEnteredValue': {'stringValue': str(value)}}]}],
+        'rows': [{'values': [{'userEnteredValue': entered}]}],
         'fields': 'userEnteredValue',
     }}
 
@@ -239,13 +244,10 @@ def print_report(report, n_updates, music_deleted, albums_deleted):
           f"{sum(len(s) for _, _, _, s in report)} variant(s) left alone.")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Merge duplicate albums on the Music tab.")
-    parser.add_argument('--dry-run', action='store_true',
-                        help="Print what would be merged without touching the sheet.")
-    args = parser.parse_args()
-
-    ss = open_spreadsheet()
+def read_tabs(ss):
+    """(ws_music, ws_albums, music, albums): the Music tab's values, and the
+    Albums tab's with typed-in cells as typed (formulas, not results) and
+    columns A:B as shown, as plan() expects them."""
     ws_music = ss.worksheet(SHEET_MUSIC)
     ws_albums = ss.worksheet(SHEET_ALBUMS)
     music = ws_music.get_all_values()
@@ -261,9 +263,13 @@ def main():
     albums = [[text(v) for v in row] for row in albums]
     for i, row in enumerate(albums):
         row[:2] = (shown[i] + ['', ''])[:2] if i < len(shown) else ['', '']
+    return ws_music, ws_albums, music, albums
 
-    # A formula elsewhere pointing at one Albums cell below row 2 would
-    # turn into #REF! or point at another album once rows are deleted.
+
+def check_no_cell_refs(ss):
+    """Stop when a formula elsewhere points at one Albums cell below row 2:
+    it would turn into #REF! or point at another album once rows are
+    deleted."""
     refs = []
     for ws in ss.worksheets():
         if ws.title == SHEET_ALBUMS:
@@ -280,26 +286,42 @@ def main():
             print("  " + ref)
         raise SystemExit(1)
 
+
+def write(ss, ws_music, ws_albums, updates, music_deleted, albums_deleted, expected):
+    """Cell updates and row deletions on both tabs in one request (all or
+    nothing), then check the Albums tab lists `expected`."""
+    requests = [cell_request(ws_albums.id if len(u) == 4 else ws_music.id, *u[:3]) for u in updates]
+    requests += delete_requests(ws_music.id, music_deleted)
+    requests += delete_requests(ws_albums.id, albums_deleted)
+    ss.batch_update({'requests': requests})
+    print("Written.")
+
+    listed = [r[0] for r in ws_albums.get_all_values()[1:] if r and r[0]]
+    if listed != expected:
+        print(f"WARNING: the {SHEET_ALBUMS} tab does not show the expected albums after the "
+              "change; check that scores are next to the right albums (File > Version history "
+              "can undo it).")
+    else:
+        print(f"Checked: the {SHEET_ALBUMS} tab lists the albums as expected.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Merge duplicate albums on the Music tab.")
+    parser.add_argument('--dry-run', action='store_true',
+                        help="Print what would be merged without touching the sheet.")
+    args = parser.parse_args()
+
+    ss = open_spreadsheet()
+    ws_music, ws_albums, music, albums = read_tabs(ss)
+    check_no_cell_refs(ss)
+
     updates, music_deleted, albums_deleted, expected, report = plan(music, albums)
     print_report(report, len(updates), music_deleted, albums_deleted)
     if args.dry_run or not (updates or music_deleted or albums_deleted):
         if args.dry_run:
             print("Dry run: nothing written to the sheet.")
         return
-
-    requests = [cell_request(ws_albums.id if len(u) == 4 else ws_music.id, *u[:3]) for u in updates]
-    requests += delete_requests(ws_music.id, music_deleted)
-    requests += delete_requests(ws_albums.id, albums_deleted)
-    ss.batch_update({'requests': requests})  # one request: all or nothing
-    print("Written.")
-
-    listed = [r[0] for r in ws_albums.get_all_values()[1:] if r and r[0]]
-    if listed != expected:
-        print(f"WARNING: the {SHEET_ALBUMS} tab does not show the expected albums after the "
-              "merge; check that scores are next to the right albums (File > Version history "
-              "can undo it).")
-    else:
-        print(f"Checked: the {SHEET_ALBUMS} tab lists the albums as expected.")
+    write(ss, ws_music, ws_albums, updates, music_deleted, albums_deleted, expected)
 
 
 if __name__ == "__main__":

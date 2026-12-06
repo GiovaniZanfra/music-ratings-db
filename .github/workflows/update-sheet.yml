@@ -17,6 +17,10 @@ on:
         description: 'Merge duplicate spellings of the same album (albums with any rated song are left alone)'
         type: boolean
         default: false
+      remove_singles:
+        description: 'Remove singles (one-song releases, says MusicBrainz) from the sheet; their plays and ratings go to the album with the song'
+        type: boolean
+        default: false
       dry_run:
         description: 'Test run: only print what would be written, save nothing to the sheet'
         type: boolean
@@ -53,6 +57,10 @@ jobs:
       - name: Merge duplicate albums
         if: ${{ inputs.dedupe_albums }}
         run: python dedupe_albums.py $([ "$DRY_RUN" = true ] && echo --dry-run)
+
+      - name: Remove singles
+        if: ${{ inputs.remove_singles }}
+        run: python remove_singles.py $([ "$DRY_RUN" = true ] && echo --dry-run)
 
       - name: Ingest recent tracks
         run: python run.py $([ "$DRY_RUN" = true ] && echo --dry-run)
