@@ -51,14 +51,35 @@ function Albums() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  const list = useMemo(() => {
+  // Folded once per library, not on every keystroke: about 20k track names.
+  const index = useMemo(
+    () =>
+      albums.map((a) => ({
+        album: a,
+        hay: fold(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`),
+        tracks: a.tracks.map((t) => fold(t.name)),
+      })),
+    [albums],
+  );
+
+  // Albums that match the query, and for those found through a song, which songs.
+  const { list, hits } = useMemo(() => {
     const words = fold(query).split(" ").filter(Boolean);
-    const out = albums.filter((a) => {
-      if (!filter.test(a)) return false;
-      if (!words.length) return true;
-      const hay = fold(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`);
-      return words.every((w) => hay.includes(w));
-    });
+    const hits = new Map<string, string[]>();
+    const out: Album[] = [];
+    for (const { album: a, hay, tracks } of index) {
+      if (!filter.test(a)) continue;
+      if (words.every((w) => hay.includes(w))) {
+        out.push(a);
+        continue;
+      }
+      // Words can mix album and song: "radiohead creep".
+      const found = a.tracks.filter((_, i) => words.every((w) => hay.includes(w) || tracks[i].includes(w)));
+      if (found.length) {
+        out.push(a);
+        hits.set(a.id, found.map((t) => t.name));
+      }
+    }
     const cmp: Record<Sort, (a: Album, b: Album) => number> = {
       recentes: byRecency(ratedAt),
       nota: (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.rated / b.total - a.rated / a.total,
@@ -66,8 +87,8 @@ function Albums() {
       album: (a, b) => collator.compare(a.name, b.name),
       artista: (a, b) => collator.compare(a.artist, b.artist) || (a.year ?? 0) - (b.year ?? 0),
     };
-    return out.sort(cmp[sort]);
-  }, [albums, query, filter, sort, ratedAt]);
+    return { list: out.sort(cmp[sort]), hits };
+  }, [index, query, filter, sort, ratedAt]);
 
   useEffect(() => setShown(PAGE), [query, filter, sort]);
 
@@ -90,10 +111,10 @@ function Albums() {
           <input
             type="search"
             inputMode="search"
-            placeholder="Álbum, artista, gênero, ano…"
+            placeholder="Álbum, artista, música, gênero, ano…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="Buscar álbuns"
+            aria-label="Buscar álbuns e músicas"
             enterKeyHint="search"
           />
           {query && (
@@ -136,7 +157,7 @@ function Albums() {
         {list.length ? (
           <div className="list">
             {list.slice(0, shown).map((a) => (
-              <AlbumItem key={a.id} album={a} />
+              <AlbumItem key={a.id} album={a} songs={hits.get(a.id)} />
             ))}
           </div>
         ) : (

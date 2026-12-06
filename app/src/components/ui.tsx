@@ -42,6 +42,13 @@ export const Icon = {
       <path d="m20 20-3.5-3.5" />
     </svg>
   ),
+  note: () => (
+    <svg viewBox="0 0 24 24" {...svg} aria-hidden>
+      <path d="M9 18V5l11-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="17" cy="16" r="3" />
+    </svg>
+  ),
   check: () => (
     <svg viewBox="0 0 24 24" {...svg} strokeWidth={3} aria-hidden>
       <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -65,7 +72,8 @@ export function Progress({ rated, total, thin }: { rated: number; total: number;
   );
 }
 
-export function AlbumItem({ album }: { album: Album }) {
+/** `songs`: names of the album's songs that a search found, shown under the album. */
+export function AlbumItem({ album, songs }: { album: Album; songs?: string[] }) {
   const complete = isComplete(album);
   const sub = [album.artist, album.year].filter(Boolean).join(" · ");
   return (
@@ -76,6 +84,15 @@ export function AlbumItem({ album }: { album: Album }) {
       <div className="album-main">
         <div className="album-title">{album.name}</div>
         <div className="album-sub">{sub}</div>
+        {songs?.length ? (
+          <div className="album-songs">
+            <Icon.note />
+            <span>
+              {songs.slice(0, 2).join(" · ")}
+              {songs.length > 2 && ` +${songs.length - 2}`}
+            </span>
+          </div>
+        ) : null}
         <Progress rated={album.rated} total={album.total} thin />
       </div>
       <div className="album-count">

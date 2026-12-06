@@ -6,8 +6,9 @@ tela cheia, como um app.
 
 - **Início**: quanto da planilha já tem nota, os álbuns pela metade
   ("Continuar avaliando") e os últimos álbuns com todas as músicas avaliadas.
-- **Álbuns**: busca por álbum, artista, gênero, ano ou década; filtros
-  (todos / faltando / completos) e ordenação.
+- **Álbuns**: busca por álbum, artista, música, gênero, ano ou década (um
+  álbum achado por uma música mostra o nome dela embaixo); filtros (todos /
+  faltando / completos) e ordenação.
 - **Álbum**: nota do álbum, barra de quanto falta e as músicas. Tocar numa
   música abre as notas; escolher uma salva na planilha e já pula para a
   próxima sem nota.
