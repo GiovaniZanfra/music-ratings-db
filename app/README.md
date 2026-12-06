@@ -35,18 +35,28 @@ tela cheia, como um app.
 O app não tem login: quem tiver o link consegue ver e mudar as notas. Ele
 pede aos buscadores para não indexar.
 
-## Publicar na Vercel (uma vez)
+## Publicar na Vercel (uma vez, dá para fazer pelo celular)
 
-1. Entre em https://vercel.com com a conta do GitHub (plano Hobby, grátis).
-2. **Add New → Project** e importe o repositório `music-ratings-db`.
-3. Em **Root Directory**, escolha `app`. O resto (Next.js) é detectado sozinho.
-4. Em **Environment Variables**, crie `GCP_SA_JSON` com o conteúdo inteiro do
-   JSON da conta de serviço do Google (o mesmo que está no secret
-   `GCP_SA_JSON` do GitHub, ou o arquivo `lastfm-to-sheets-….json`).
-5. **Deploy**. Cada push na `main` publica uma versão nova sozinho.
+Quem publica é a Action `Deploy app` (`.github/workflows/deploy-app.yml`),
+com o mesmo `GCP_SA_JSON` que o update da planilha usa. Ela só precisa de um
+token da Vercel:
 
-Opcionais: `SPREADSHEET_ID` (pula a busca da planilha pelo nome) e
-`SPREADSHEET_NAME` (se um dia a planilha mudar de nome).
+1. Entre em https://vercel.com com a conta do GitHub e escolha o plano
+   **Hobby** (grátis, sem cartão).
+2. Na Vercel: **Account Settings → Tokens → Create**. Copie o token.
+3. No GitHub (pelo site; no celular, se o menu não aparecer, peça a versão
+   para computador): **Settings → Secrets and variables → Actions → New
+   repository secret**, nome `VERCEL_TOKEN`, valor o token.
+4. Rode a Action: **Actions → Deploy app → Run workflow**. Ela cria o projeto
+   `notas` na Vercel, publica e confere que o app consegue ler a planilha.
+
+Depois disso, cada mudança em `app/` na `main` publica sozinha. O endereço
+do app fica no painel da Vercel (projeto `notas` → **Domains** ou **Visit**):
+o repositório é público e o app não tem login, então a Action não imprime o
+endereço nos logs.
+
+Opcionais (variáveis do projeto na Vercel): `SPREADSHEET_ID` (pula a busca
+da planilha pelo nome) e `SPREADSHEET_NAME` (se a planilha mudar de nome).
 
 ## Instalar no celular
 

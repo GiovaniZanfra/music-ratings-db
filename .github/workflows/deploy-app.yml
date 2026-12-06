@@ -1,0 +1,95 @@
+name: Deploy app
+
+# Publishes app/ to Vercel (project "notas", free Hobby plan) with the same
+# Google service account the sheet update uses. Needs one extra secret,
+# VERCEL_TOKEN (vercel.com -> Account Settings -> Tokens); without it the job
+# only says so and stops.
+#
+# The repo is public and so are these logs, while the app has no login: the
+# app's address is masked and never printed. It is on the Vercel dashboard.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/deploy-app.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+      PROJECT: notas
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::notice::VERCEL_TOKEN is not set yet: nothing deployed. Add it under Settings -> Secrets and variables -> Actions."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: '22'
+
+      - name: Install Vercel CLI
+        if: steps.check.outputs.ready == 'true'
+        run: npm install -g vercel@68
+
+      # The CLI's own output names the app's URLs, so it goes to a file and
+      # is only shown, with URLs blanked out, when something fails.
+      - name: Deploy
+        if: steps.check.outputs.ready == 'true'
+        working-directory: app
+        run: |
+          redact() { sed -E 's#https?://[^ ]+#<url>#g; s#[a-z0-9.-]+\.vercel\.app#<url>#g' "$1"; }
+          if ! vercel deploy --prod --yes --project "$PROJECT" --create-if-missing \
+                 --env GCP_SA_JSON="$GCP_SA_JSON" --token "$VERCEL_TOKEN" > ../url.txt 2> ../deploy.log; then
+            redact ../deploy.log; exit 1
+          fi
+          for u in $(grep -Eo '[a-z0-9.-]+\.vercel\.app' ../url.txt); do echo "::add-mask::$u"; done
+          grep -Eo 'https://[a-z0-9.-]+\.vercel\.app' ../url.txt | tail -1 > ../deployment.txt
+          # Also keep the key on the project itself, so a redeploy from the
+          # Vercel dashboard still reaches the sheet.
+          printf '%s' "$GCP_SA_JSON" | vercel env add GCP_SA_JSON --environment production \
+            --project "$PROJECT" --force --sensitive --yes --token "$VERCEL_TOKEN" > ../env.log 2>&1 \
+            || { echo "::warning::Could not save GCP_SA_JSON on the project (the deployment has it anyway):"; redact ../env.log; }
+
+      - name: Check the app reads the sheet
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          url=$(cat deployment.txt)
+          vercel inspect "$url" --json --token "$VERCEL_TOKEN" > inspect.json 2> /dev/null || true
+          # The production domain is the shortest *.vercel.app name of the deployment.
+          host=$(jq -r '[.. | strings | select(test("^(https://)?[a-z0-9-]+\\.vercel\\.app$")) | sub("^https://"; "")]
+                        | unique | sort_by(length) | .[0] // empty' inspect.json 2>/dev/null)
+          host=${host:-${url#https://}}
+          echo "::add-mask::$host"
+          code=$(curl -s -o library.json -w '%{http_code}' "https://$host/api/library")
+          if [ "$code" != 200 ]; then
+            hint=$(jq -r '.error // empty' library.json 2>/dev/null | sed -E 's#[a-z0-9.-]+\.vercel\.app#<url>#g')
+            [ "$code" = 401 ] && hint="the address checked is behind Vercel's login (deployment protection); open the app from the dashboard instead"
+            echo "::error::The app answered $code: $hint"
+            exit 1
+          fi
+          summary=$(jq -r '"\(.tracks | length) tracks and \(.albums | length) albums read from the sheet"' library.json)
+          echo "$summary"
+          {
+            echo "### App published"
+            echo "$summary. Its address is on the Vercel dashboard: project **$PROJECT** -> Domains."
+          } >> "$GITHUB_STEP_SUMMARY"
