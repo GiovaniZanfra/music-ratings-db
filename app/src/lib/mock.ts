@@ -35,7 +35,8 @@ function build(): Library {
   const albums: AlbumRow[] = [];
   let row = 2;
 
-  for (let a = 0; a < 140; a++) {
+  const n = Number(process.env.MOCK_ALBUMS) || 140; // MOCK_ALBUMS=1700 is about the real sheet's size
+  for (let a = 0; a < n; a++) {
     const artist = ARTISTS[a % ARTISTS.length];
     const album = `${pick(WORDS)} ${pick(WORDS)}${r() < 0.2 ? " (Ao Vivo)" : ""}`;
     if (albums.some((x) => x.artist === artist && x.album === album)) continue;
@@ -45,8 +46,8 @@ function build(): Library {
     const n = 7 + Math.floor(r() * 9);
     const quality = 4 + r() * 5;
     const state = r(); // fully rated / partly / not yet
-    const listened = a > 100 || r() < 0.6;
-    const base = now - Math.floor(((140 - a) / 140) * 400 * 86400) - Math.floor(r() * 86400 * 5);
+    const listened = a > n - 40 || r() < 0.6;
+    const base = now - Math.floor(((n - a) / n) * 400 * 86400) - Math.floor(r() * 86400 * 5);
 
     const ratings: number[] = [];
     for (let t = 0; t < n; t++) {

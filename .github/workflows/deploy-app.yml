@@ -93,7 +93,7 @@ jobs:
             echo "::error::The app answered $code: $hint"
             exit 1
           fi
-          summary=$(jq -r '"\(.tracks | length) tracks and \(.albums | length) albums read from the sheet"' library.json)
+          summary=$(jq -r '"\(([.groups[]?[4] | length] | add) // (.tracks | length)) tracks and \(.albums | length) albums read from the sheet"' library.json)
           echo "$summary"
           {
             echo "### Key sent, app redeployed"

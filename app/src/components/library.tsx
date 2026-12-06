@@ -3,12 +3,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { buildAlbums } from "@/lib/albums";
 import type { Album, AlbumRow, Library, Track } from "@/lib/types";
+import { isWire, pack, unpack, type WireLibrary } from "@/lib/wire";
 
 // The whole sheet lives in memory (and in localStorage, so the app opens
 // instantly and still shows something offline). Ratings are written one at
 // a time, shown at once, and undone if the sheet refuses them.
 
-const CACHE_KEY = "notas.library.v1";
+const CACHE_KEY = "notas.library.v2"; // packed (lib/wire.ts)
+const OLD_CACHE_KEYS = ["notas.library.v1"];
 const RATED_KEY = "notas.ratedAt.v1";
 const STALE_MS = 3 * 60 * 1000;
 const RECENT_WRITE_MS = 60 * 1000;
@@ -105,11 +107,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const data = withRecentWrites(await getJSON<Library>("/api/library"));
+      const data = withRecentWrites(unpack(await getJSON<WireLibrary>("/api/library")));
       setLib(data);
       setStatus("ready");
       setError(null);
-      save(CACHE_KEY, data);
+      save(CACHE_KEY, pack(data));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus((s) => (s === "loading" ? "error" : s));
@@ -129,7 +131,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         setLib((prev) => {
           if (!prev) return prev;
           const next = { ...prev, albums };
-          save(CACHE_KEY, next);
+          save(CACHE_KEY, pack(next));
           return next;
         });
       } catch {
@@ -152,7 +154,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
               trackKey(t) === key ? { ...t, rating: value === undefined ? t.rating : value, row: row ?? t.row } : t,
             ),
           };
-          save(CACHE_KEY, next);
+          save(CACHE_KEY, pack(next));
           return next;
         });
 
@@ -200,9 +202,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    const cached = load<Library>(CACHE_KEY);
-    if (cached?.tracks) {
-      setLib(cached);
+    try {
+      for (const k of OLD_CACHE_KEYS) localStorage.removeItem(k); // the unpacked copy, too big for ~20k tracks
+    } catch {}
+    const cached = load<WireLibrary>(CACHE_KEY);
+    if (isWire(cached)) {
+      setLib(unpack(cached));
       setStatus("ready");
     }
     setRatedAt(load<Record<string, number>>(RATED_KEY) ?? {});

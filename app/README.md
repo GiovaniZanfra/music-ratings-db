@@ -29,8 +29,10 @@ tela cheia, como um app.
 - A escala vem da planilha: 1 a 10, de 0,5 em 0,5 se já houver notas
   quebradas. Para forçar outra, defina `RATING_MIN`, `RATING_MAX` e
   `RATING_STEP` na Vercel.
-- Guarda uma cópia da planilha no celular: abre na hora e mostra a última
-  cópia se estiver sem internet.
+- Guarda uma cópia da planilha no celular (compactada, ~1 MB para 20 mil
+  músicas): abre na hora com ela enquanto busca a versão nova, e continua
+  mostrando essa cópia se a planilha não responder. Abrir o app sem internet
+  nenhuma não funciona.
 
 O app não tem login: quem tiver o link consegue ver e mudar as notas. Ele
 pede aos buscadores para não indexar.
@@ -75,8 +77,9 @@ da planilha pelo nome) e `SPREADSHEET_NAME` (se a planilha mudar de nome).
 cd app
 npm install
 npm run mock        # dados inventados, sem planilha: http://localhost:3000
+MOCK_ALBUMS=1700 npm run mock   # idem, do tamanho da planilha de verdade
 GCP_SA_JSON="$(cat ../lastfm-to-sheets-ed442fe7881c.json)" npm run dev   # planilha de verdade
-npm test            # código da planilha contra uma API do Google simulada
+npm test            # código da planilha contra uma API do Google simulada, e o formato compactado
 ```
 
 `npm run icons` gera os PNGs do ícone a partir de `public/icon.svg`.
