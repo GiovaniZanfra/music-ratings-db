@@ -3,9 +3,9 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "@/components/library";
-import { AlbumItem, Icon, LoadState } from "@/components/ui";
-import { byRecency, fmtInt, fold, isComplete } from "@/lib/albums";
-import type { Album } from "@/lib/types";
+import { AlbumItem, Icon, LoadState, type SongHit } from "@/components/ui";
+import { byRecency, fmtInt, fold, foldCached, isComplete } from "@/lib/albums";
+import type { Album, Track } from "@/lib/types";
 
 const FILTERS = [
   { id: "todos", label: "Todos", test: () => true },
@@ -51,21 +51,21 @@ function Albums() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  // Folded once per library, not on every keystroke: about 20k track names.
   const index = useMemo(
     () =>
       albums.map((a) => ({
         album: a,
-        hay: fold(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`),
-        tracks: a.tracks.map((t) => fold(t.name)),
+        hay: foldCached(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`),
+        tracks: a.tracks.map((t) => foldCached(t.name)),
       })),
     [albums],
   );
 
-  // Albums that match the query, and for those found through a song, which songs.
+  // Albums that match the query, and for those found through a song, the best song.
   const { list, hits } = useMemo(() => {
-    const words = fold(query).split(" ").filter(Boolean);
-    const hits = new Map<string, string[]>();
+    const q = fold(query);
+    const words = q.split(" ").filter(Boolean);
+    const hits = new Map<string, SongHit>();
     const out: Album[] = [];
     for (const { album: a, hay, tracks } of index) {
       if (!filter.test(a)) continue;
@@ -73,12 +73,19 @@ function Albums() {
         out.push(a);
         continue;
       }
-      // Words can mix album and song: "radiohead creep".
-      const found = a.tracks.filter((_, i) => words.every((w) => hay.includes(w) || tracks[i].includes(w)));
-      if (found.length) {
-        out.push(a);
-        hits.set(a.id, found.map((t) => t.name));
-      }
+      if (q.length < 2) continue; // one letter is in some song of nearly every album
+      // Words can mix album and song ("radiohead creep"). Same-named songs (live, remaster) count once.
+      const found = new Map<string, Track>();
+      tracks.forEach((name, i) => {
+        if (!found.has(name) && words.every((w) => hay.includes(w) || name.includes(w))) found.set(name, a.tracks[i]);
+      });
+      if (!found.size) continue;
+      // Show the song the query names best: exact title, then title start, then album order.
+      const song = words.filter((w) => !hay.includes(w)).join(" ");
+      const rank = (name: string) => (name === song ? 0 : name.startsWith(song) ? 1 : 2);
+      const [, track] = [...found].reduce((best, cur) => (rank(cur[0]) < rank(best[0]) ? cur : best));
+      out.push(a);
+      hits.set(a.id, { track, more: found.size - 1 });
     }
     const cmp: Record<Sort, (a: Album, b: Album) => number> = {
       recentes: byRecency(ratedAt),
@@ -157,11 +164,11 @@ function Albums() {
         {list.length ? (
           <div className="list">
             {list.slice(0, shown).map((a) => (
-              <AlbumItem key={a.id} album={a} songs={hits.get(a.id)} />
+              <AlbumItem key={a.id} album={a} hit={hits.get(a.id)} />
             ))}
           </div>
         ) : (
-          <div className="list empty">Nenhum álbum encontrado.</div>
+          <div className="list empty">Nenhum álbum ou música encontrado.</div>
         )}
         {shown < list.length && <div ref={more} style={{ height: 1 }} />}
       </LoadState>
