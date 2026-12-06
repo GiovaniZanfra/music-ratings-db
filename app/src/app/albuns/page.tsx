@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "@/components/library";
 import { AlbumItem, Icon, LoadState } from "@/components/ui";
-import { byRecency, fmtInt, fold, isComplete } from "@/lib/albums";
+import { byAdded, byNearlyComplete, byRecency, fmtInt, fold, isComplete } from "@/lib/albums";
 import type { Album } from "@/lib/types";
 
 const FILTERS = [
@@ -15,6 +15,8 @@ const FILTERS = [
 
 const SORTS = {
   recentes: "Recentes",
+  adicionados: "Adicionados",
+  quase: "Quase completos",
   nota: "Maior nota",
   ano: "Ano",
   album: "Álbum (A–Z)",
@@ -61,6 +63,8 @@ function Albums() {
     });
     const cmp: Record<Sort, (a: Album, b: Album) => number> = {
       recentes: byRecency(ratedAt),
+      adicionados: byAdded,
+      quase: byNearlyComplete(ratedAt),
       nota: (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.rated / b.total - a.rated / a.total,
       ano: (a, b) => (b.year ?? 0) - (a.year ?? 0) || collator.compare(a.artist, b.artist),
       album: (a, b) => collator.compare(a.name, b.name),

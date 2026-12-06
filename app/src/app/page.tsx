@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useLibrary } from "@/components/library";
 import { AlbumList, LoadState, Progress, RefreshButton, SyncLine } from "@/components/ui";
-import { byRecency, fmtInt, fmtPct, fmtScore, isComplete } from "@/lib/albums";
+import { byAdded, byNearlyComplete, byRecency, fmtInt, fmtPct, fmtScore, isComplete } from "@/lib/albums";
 
 export default function Home() {
   const { albums, lib, ratedAt } = useLibrary();
@@ -18,8 +18,12 @@ export default function Home() {
       rated: rated.length,
       avg: rated.length ? rated.reduce((s, t) => s + (t.rating as number), 0) / rated.length : null,
       complete: albums.filter(isComplete).length,
-      // Started (or listened to) but not finished.
-      toRate: sorted.filter((a) => !isComplete(a) && (a.rated > 0 || a.lastPlayed !== null)).slice(0, 6),
+      // Started (or listened to) but not finished, closest to done first.
+      toRate: albums
+        .filter((a) => !isComplete(a) && (a.rated > 0 || a.lastPlayed !== null))
+        .sort(byNearlyComplete(ratedAt))
+        .slice(0, 6),
+      added: [...albums].sort(byAdded).slice(0, 6),
       latest: sorted.filter((a) => isComplete(a) && a.score !== null).slice(0, 8),
     };
   }, [albums, lib, ratedAt]);
@@ -64,11 +68,21 @@ export default function Home() {
         <section className="section">
           <div className="section-head">
             <h2 className="section-title">Continuar avaliando</h2>
-            <Link className="section-link" href="/albuns?filtro=faltando">
+            <Link className="section-link" href="/albuns?filtro=faltando&ordem=quase">
               Ver todos
             </Link>
           </div>
           <AlbumList albums={view.toRate} empty="Nenhum álbum pela metade. 🎉" />
+        </section>
+
+        <section className="section">
+          <div className="section-head">
+            <h2 className="section-title">Adicionados recentemente</h2>
+            <Link className="section-link" href="/albuns?ordem=adicionados">
+              Ver todos
+            </Link>
+          </div>
+          <AlbumList albums={view.added} empty="Nenhum álbum na planilha ainda." />
         </section>
 
         <section className="section">

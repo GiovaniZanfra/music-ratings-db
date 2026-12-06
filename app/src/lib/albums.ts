@@ -87,6 +87,16 @@ export const byRecency = (ratedAt: Record<string, number>) => (a: Album, b: Albu
 
 export const isComplete = (a: Album) => a.rated === a.total;
 
+/** Closest to done first: fewest tracks left, then most of it rated, then most recent. */
+export const byNearlyComplete = (ratedAt: Record<string, number>) => (a: Album, b: Album) =>
+  a.total - a.rated - (b.total - b.rated) || b.rated / b.total - a.rated / a.total || byRecency(ratedAt)(a, b);
+
+/**
+ * Newest added first. add_albums.py appends to the end of the Music tab, so
+ * the sheet row is the order the albums came in (unless the sheet is re-sorted).
+ */
+export const byAdded = (a: Album, b: Album) => b.lastRow - a.lastRow;
+
 // --- Formatting (pt-BR) ---------------------------------------------------
 
 const one = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
