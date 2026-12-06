@@ -2,16 +2,18 @@
 
 Two spellings of one artist's album are the same album when they share the
 ArtistID and album_match_key() ("Preste atenção" ~ "Preste Atenção",
-"Masterpiece" ~ "Masterpiece (2023 Remaster)"). Each spelling (AlbumID +
-AlbumName + ArtistName) is a "variant".
+"Masterpiece" ~ "Masterpiece (2023 Remaster)") and, unless the names differ
+only in case/punctuation, at least one song (so "Roberto Carlos (1969
+Remasterizado)" is not taken for the 1971 "Roberto Carlos"). Each spelling
+(AlbumID + AlbumName + ArtistName) is a "variant".
 
 For every album with more than one variant:
 - A variant is kept as it is when any of its songs has a Rating or Notes on
-  the Music tab, or its row on the Albums tab has a RawScore, FinalScore or
-  Notes typed in. Those are never touched.
+  the Music tab, or its row on the Albums tab has anything typed in besides
+  Genre/ReleaseYear/Decade (RawScore, Notes...; formulas don't count). Those
+  are never touched.
 - The other variants are merged into the kept one (the first rated variant,
-  else the one that appears first in the sheet, which is what run.py
-  matches new listens against). A song the kept variant already has loses
+  else the one that appears first in the sheet). A song the kept variant already has loses
   its duplicate row, after its newest LastPlayed and highest PlayCount are
   carried over; any other song is renamed into the kept variant.
 
@@ -28,16 +30,16 @@ columns next to them (scores, notes, genre...) are typed-in cells. So:
 Prints what it would do with --dry-run.
 """
 import argparse
+import re
 from collections import OrderedDict
 
 from gspread.utils import ValueRenderOption
 
 from config import ALBUM_EXTRA_COLUMNS, SHEET_ALBUMS, SHEET_MUSIC
-from musicbrainz import album_match_key
+from musicbrainz import album_match_key, normalize
 from run import base_key
 from sheets import open_spreadsheet
 
-ALBUM_PROTECTED_COLUMNS = ('RawScore', 'FinalScore', 'Notes')
 
 
 class LayoutMismatch(Exception):
@@ -113,8 +115,12 @@ def plan(music, albums):
         if any(rows[i][col['Rating']].strip() or rows[i][col['Notes']].strip()
                for i in variants[variant]):
             return True
-        return any(a_cell(variant[1], c).strip() and not a_cell(variant[1], c).startswith('=')
-                   for c in ALBUM_PROTECTED_COLUMNS)
+        # Anything typed in on its Albums row, past the AlbumName/ArtistName
+        # formulas, other than what enrich_albums.py fills in.
+        row = a_rows[album_row[variant[1]] - 2]
+        return any(cell.strip() and not cell.startswith('=')
+                   for c, cell in enumerate(row)
+                   if c >= 2 and (c >= len(a_header) or a_header[c] not in ALBUM_EXTRA_COLUMNS))
 
     def value(i, column):
         return updates.get((i, col[column]), rows[i][col[column]])
@@ -133,6 +139,9 @@ def plan(music, albums):
                 continue
             if variant in rated:
                 skipped.append((variant, "has ratings/notes"))
+                continue
+            if normalize(variant[1]) != normalize(kept[1]) and not any(song(i) in kept_songs for i in idx):
+                skipped.append((variant, "no song in common with the kept album; check it by hand"))
                 continue
 
             v_updates, v_deleted, v_renamed, v_songs = {}, set(), {}, {}
@@ -246,9 +255,30 @@ def main():
 
     def text(v):  # typed-in numbers come back as numbers
         return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+    # Either read drops trailing rows it sees as empty: rows with only the
+    # spilled names are missing from the formula read.
+    albums += [[] for _ in range(len(shown) - len(albums))]
     albums = [[text(v) for v in row] for row in albums]
     for i, row in enumerate(albums):
         row[:2] = (shown[i] + ['', ''])[:2] if i < len(shown) else ['', '']
+
+    # A formula elsewhere pointing at one Albums cell below row 2 would
+    # turn into #REF! or point at another album once rows are deleted.
+    refs = []
+    for ws in ss.worksheets():
+        if ws.title == SHEET_ALBUMS:
+            continue
+        for r, row in enumerate(ws.get_all_values(value_render_option=ValueRenderOption.formula), 1):
+            for c, cell in enumerate(row, 1):
+                if isinstance(cell, str) and cell.startswith('=') and any(
+                        int(n) > 2 for n in re.findall(rf"{SHEET_ALBUMS}'?!\$?[A-Z]{{1,3}}\$?(\d+)", cell)):
+                    refs.append(f"{ws.title}!R{r}C{c}: {cell[:80]}")
+    if refs:
+        print(f"Formulas on other tabs point at single {SHEET_ALBUMS} cells; deleting rows "
+              f"would break them. Not touching anything:")
+        for ref in refs[:20]:
+            print("  " + ref)
+        raise SystemExit(1)
 
     updates, music_deleted, albums_deleted, expected, report = plan(music, albums)
     print_report(report, len(updates), music_deleted, albums_deleted)

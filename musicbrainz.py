@@ -69,10 +69,10 @@ def _get(path, **params):
 # its titles. These strip such trailing decorations, one at a time.
 
 _TRACK_SUFFIX = re.compile(
-    r"""\s*(?:
-        [-–]\s*[^-–()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^-–()\[\]]*  # - Remastered 2009
-      | [(\[][^()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
-      | [(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
+    r"""(?:
+        \s+[-–]\s*[^-–()\[\]]*\b(?:remaster\w*|album\ version)\b[^-–()\[\]]*  # - Remastered 2009, - Remasterizado em 2001
+      | \s*[(\[][^()\[\]]*\b(?:remaster\w*|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
+      | \s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
     )\s*$""",
     re.IGNORECASE | re.VERBOSE,
 )
@@ -118,14 +118,17 @@ def _loose(title):
 
 # Edition decorations only: what tells two names of ONE album apart. Unlike
 # _loose() (good enough to search MusicBrainz, where songs and years then
-# pick the album), "(Vol. 2)", "(1974)" or "(Live)" are kept: those name
-# different albums.
+# pick the album), "(Vol. 2)", "(1974)", "(Live)", "(Taylor's Version)" or
+# "(Instrumental Version)" are kept: those name different albums.
+_EDITION_WORDS = (r"remaster\w*|deluxe|edition|edi[çc][ãa]o|expanded|anniversary|anivers[áa]rio"
+                  r"|bonus|legacy|archive|box\ set|reissue")
+_NOT_AN_EDITION = (r"live|ao\ vivo|acoustic|ac[úu]stic\w*|instrumental|remix\w*|dub|demos?"
+                   r"|taylor\W?s")
 _EDITION_SUFFIX = re.compile(
-    r"""\s*(?:
-        [-–]\s*[^-–()\[\]]*\b(?:%(words)s)[^-–()\[\]]*
-      | [(\[][^()\[\]]*\b(?:%(words)s)[^()\[\]]*[)\]]
-    )\s*$""" % {'words': r"remaster\w*|deluxe|edition|edi[çc][ãa]o|expanded|extended|anniversary"
-                          r"|anivers[áa]rio|bonus|legacy|archive|box\ set|reissue|version|vers[ãa]o"},
+    r"""(?:
+        \s+[-–]\s*(?![^-–()\[\]]*\b(?:%(not)s)\b)[^-–()\[\]]*\b(?:%(words)s)\b[^-–()\[\]]*
+      | \s*[(\[](?![^()\[\]]*\b(?:%(not)s)\b)[^()\[\]]*\b(?:%(words)s)\b[^()\[\]]*[)\]]
+    )\s*$""" % {'words': _EDITION_WORDS, 'not': _NOT_AN_EDITION},
     re.IGNORECASE | re.VERBOSE,
 )
 
