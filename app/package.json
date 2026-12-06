@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --conditions=react-server scripts/sheet.test.mts",
+    "test": "tsx --conditions=react-server scripts/sheet.test.mts && tsx scripts/wire.test.mts",
     "icons": "node scripts/make-icons.cjs"
   },
   "dependencies": {
