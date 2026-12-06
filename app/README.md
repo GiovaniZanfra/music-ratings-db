@@ -35,24 +35,28 @@ tela cheia, como um app.
 O app não tem login: quem tiver o link consegue ver e mudar as notas. Ele
 pede aos buscadores para não indexar.
 
-## Publicar na Vercel (uma vez, dá para fazer pelo celular)
+## Publicar na Vercel
 
-Quem publica é a Action `Deploy app` (`.github/workflows/deploy-app.yml`),
-com o mesmo `GCP_SA_JSON` que o update da planilha usa. Ela só precisa de um
-token da Vercel:
+O projeto na Vercel está ligado a este repositório (importado pelo painel,
+com **Root Directory** `app`, plano **Hobby**, grátis): a própria Vercel
+publica cada push na `main`.
 
-1. Entre em https://vercel.com com a conta do GitHub e escolha o plano
-   **Hobby** (grátis, sem cartão).
-2. Na Vercel: **Account Settings → Tokens → Create**. Copie o token.
-3. No GitHub (pelo site; no celular, se o menu não aparecer, peça a versão
-   para computador): **Settings → Secrets and variables → Actions → New
-   repository secret**, nome `VERCEL_TOKEN`, valor o token.
-4. Rode a Action: **Actions → Deploy app → Run workflow**. Ela cria o projeto
-   `notas` na Vercel, publica e confere que o app consegue ler a planilha.
+O que a Vercel não tem como pegar do GitHub é a chave do Google. Ela vai na
+variável `GCP_SA_JSON` do projeto (**Settings → Environment Variables**), de
+um destes jeitos:
 
-Depois disso, cada mudança em `app/` na `main` publica sozinha. O endereço
-do app fica no painel da Vercel (projeto `notas` → **Domains** ou **Visit**):
-o repositório é público e o app não tem login, então a Action não imprime o
+- **Colando** o conteúdo do JSON da conta de serviço (o arquivo
+  `lastfm-to-sheets-….json`) e depois **Deployments → o último → Redeploy**.
+- **Pela Action** `Send Google key to Vercel`, que copia o secret
+  `GCP_SA_JSON` do GitHub, republica e confere que o app lê a planilha:
+  1. Na Vercel: **Account Settings → Tokens → Create**; copie o token.
+  2. No GitHub: **Settings → Secrets and variables → Actions → New repository
+     secret**, nome `VERCEL_TOKEN`, valor o token.
+  3. **Actions → Send Google key to Vercel → Run workflow**, com o nome do
+     projeto como aparece na Vercel (padrão `music-ratings-db`).
+
+O endereço do app fica no painel da Vercel (projeto → **Visit**). O
+repositório é público e o app não tem login, então a Action não imprime o
 endereço nos logs.
 
 Opcionais (variáveis do projeto na Vercel): `SPREADSHEET_ID` (pula a busca
