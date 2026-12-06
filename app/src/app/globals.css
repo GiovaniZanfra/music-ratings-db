@@ -359,6 +359,43 @@ select:focus-visible {
   margin-top: 1px;
 }
 
+.album-songs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.album-songs svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.song-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-meta {
+  flex: none;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .album-item .progress {
   margin-top: 7px;
 }
@@ -580,6 +617,10 @@ select:focus-visible {
 
 .track:active {
   background: var(--surface-2);
+}
+
+.track.found {
+  background: var(--accent-soft);
 }
 
 .track-n {

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import { useLibrary } from "@/components/library";
 import { RatingSheet } from "@/components/rating-sheet";
 import { Icon, LoadState, Progress } from "@/components/ui";
@@ -15,6 +15,18 @@ export default function AlbumPage() {
   const album = byId.get(id);
   const [sheetAt, setSheetAt] = useState<number | null>(null);
   const close = useCallback(() => setSheetAt(null), []);
+
+  // Opened from a song search (?faixa=<sheet row>): show that song, marked until a rating sheet opens.
+  const faixa = Number(useSearchParams().get("faixa")) || null;
+  const [marked, setMarked] = useState(faixa);
+  const open = (i: number) => {
+    setMarked(null);
+    setSheetAt(i);
+  };
+  const hasAlbum = !!album; // not `album`: it changes after each rating, and the page must not jump back
+  useEffect(() => {
+    if (hasAlbum && faixa) document.getElementById(`faixa-${faixa}`)?.scrollIntoView({ block: "center" });
+  }, [hasAlbum, faixa]);
 
   const goBack = () => {
     if (window.history.length > 1) router.back();
@@ -94,7 +106,7 @@ export default function AlbumPage() {
               {!isComplete(album) && (
                 <button
                   className="primary-btn"
-                  onClick={() => setSheetAt(Math.max(0, album.tracks.findIndex((t) => t.rating === null)))}
+                  onClick={() => open(Math.max(0, album.tracks.findIndex((t) => t.rating === null)))}
                 >
                   {album.rated === 0 ? "Começar a avaliar" : "Avaliar as que faltam"}
                 </button>
@@ -106,7 +118,12 @@ export default function AlbumPage() {
             <section className="section">
               <div className="list">
                 {album.tracks.map((t, i) => (
-                  <button key={`${t.row}-${t.name}`} className="track" onClick={() => setSheetAt(i)}>
+                  <button
+                    key={`${t.row}-${t.name}`}
+                    id={`faixa-${t.row}`}
+                    className={`track${t.row === marked ? " found" : ""}`}
+                    onClick={() => open(i)}
+                  >
                     <span className="track-n">{i + 1}</span>
                     <span className="track-main">
                       <span className="track-name" style={{ display: "block" }}>

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { fmtAgo, fmtScore, isComplete } from "@/lib/albums";
-import type { Album } from "@/lib/types";
+import { fmtAgo, fmtRating, fmtScore, isComplete } from "@/lib/albums";
+import type { Album, Track } from "@/lib/types";
 import { useLibrary } from "./library";
 
 const svg = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -42,6 +42,13 @@ export const Icon = {
       <path d="m20 20-3.5-3.5" />
     </svg>
   ),
+  note: () => (
+    <svg viewBox="0 0 24 24" {...svg} aria-hidden>
+      <path d="M9 18V5l11-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="17" cy="16" r="3" />
+    </svg>
+  ),
   check: () => (
     <svg viewBox="0 0 24 24" {...svg} strokeWidth={3} aria-hidden>
       <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -65,17 +72,34 @@ export function Progress({ rated, total, thin }: { rated: number; total: number;
   );
 }
 
-export function AlbumItem({ album }: { album: Album }) {
+/** A song a search found in an album, and how many other songs it found there. */
+export type SongHit = { track: Track; more: number };
+
+export function AlbumItem({ album, hit }: { album: Album; hit?: SongHit }) {
   const complete = isComplete(album);
   const sub = [album.artist, album.year].filter(Boolean).join(" · ");
   return (
-    <Link href={`/album/${album.id}`} className="album-item">
+    <Link href={`/album/${album.id}${hit ? `?faixa=${hit.track.row}` : ""}`} className="album-item">
       <div className={`badge${album.score !== null ? " has" : ""}`} aria-label="Nota do álbum">
         {fmtScore(album.score)}
       </div>
       <div className="album-main">
         <div className="album-title">{album.name}</div>
         <div className="album-sub">{sub}</div>
+        {hit && (
+          <div className="album-songs">
+            <Icon.note />
+            <span className="sr-only">Música encontrada: </span>
+            <span className="song-name">{hit.track.name}</span>
+            <span className="song-meta">· {hit.track.rating === null ? "sem nota" : fmtRating(hit.track.rating)}</span>
+            {hit.more > 0 && (
+              <span className="song-meta">
+                +{hit.more}
+                <span className="sr-only"> {hit.more === 1 ? "outra" : "outras"}</span>
+              </span>
+            )}
+          </div>
+        )}
         <Progress rated={album.rated} total={album.total} thin />
       </div>
       <div className="album-count">

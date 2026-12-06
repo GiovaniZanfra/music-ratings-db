@@ -11,6 +11,19 @@ export function fold(s: string): string {
     .trim();
 }
 
+const folded = new Map<string, string>();
+
+/** fold(), remembered: the album list is rebuilt after every rating, with the same ~20k song names. */
+export function foldCached(s: string): string {
+  let v = folded.get(s);
+  if (v === undefined) {
+    if (folded.size > 50_000) folded.clear(); // names edited in the sheet would pile up
+    v = fold(s);
+    folded.set(s, v);
+  }
+  return v;
+}
+
 /** Short stable id for an album (cyrb53 hash of artist + name). */
 export function albumId(artist: string, name: string): string {
   const str = `${artist}\u0000${name}`;
