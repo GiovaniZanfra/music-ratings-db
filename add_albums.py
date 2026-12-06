@@ -14,8 +14,8 @@ import os
 import re
 
 from config import MUSIC_HEADERS, SHEET_MUSIC
-from musicbrainz import MusicBrainzUnavailable, album_match_key, fetch_album
-from run import base_key, get_album_info, get_artist_info, get_existing_data
+from musicbrainz import MusicBrainzUnavailable, fetch_album
+from run import base_key, get_existing_data, known_or_new
 from sheets import open_spreadsheet, setup_worksheet
 
 ENTRY = re.compile(r"^(?P<artist>.+?)\s+[-–]\s+(?P<album>.+?)(?:\s*\((?P<year>\d{4})\))?$")
@@ -57,12 +57,9 @@ def add_albums(ws_music, entries, dry_run=False):
             missing.append(label)
             continue
 
-        artist_info = get_artist_info(artist)
-        known = existing['albums'].get((artist_info['id'], album_match_key(album)))
-        if known:  # already in the sheet, maybe under another edition's name
-            album_info = {'id': known[0], 'name': known[1]}
-        else:
-            album_info = get_album_info(artist_info['id'], album)
+        artist_info, album_info = known_or_new(  # maybe already in the sheet under another name
+            existing, artist, album, [t['name'] for t in info['tracks']])
+        known = any(album_info['id'] == key[1] for key in existing['tracks'])
 
         added = 0
         for track in info['tracks']:
@@ -86,7 +83,7 @@ def add_albums(ws_music, entries, dry_run=False):
             existing['base'].add(track_base)
             added += 1
 
-        where = f" (already in the sheet as {known[1]!r})" if known else ""
+        where = f" (already in the sheet as {album_info['name']!r})" if known else ""
         print(f"{label}: MusicBrainz {info['year'] or '?'}, {len(info['tracks'])} tracks, "
               f"{added} new{where}")
 

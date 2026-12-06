@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from config import MUSIC_HEADERS, SHEET_MUSIC
 from listenbrainz import fetch_listens_since, parse_listen
-from musicbrainz import MusicBrainzUnavailable, album_match_key, base_track_title, fetch_album
+from musicbrainz import MusicBrainzUnavailable, album_match_key, base_track_title, fetch_album, normalize
 from sheets import open_spreadsheet, setup_worksheet
 
 # Re-read listens from a week before the newest LastPlayed in the sheet, so
@@ -80,9 +80,9 @@ def get_existing_data(ws_music):
         'artists': {},    # ArtistID -> ArtistName as first written in the sheet
     }
 
-    for row in ws_music.get_all_records():
-        # get_all_records turns numeric-looking cells into ints (a track
-        # called "1979"), so compare as strings.
+    # Names are read as text: numericise would turn "Infinity" into inf and
+    # "1,000" into 1000, and those names are now written back for new rows.
+    for row in ws_music.get_all_records(numericise_ignore=['all']):
         artist_id, album_id, track_name = (
             str(row['ArtistID']), str(row['AlbumID']), str(row['TrackName'])
         )
@@ -97,25 +97,36 @@ def get_existing_data(ws_music):
     return existing
 
 
-def known_or_new(existing, artist_name, album_name):
+def same_album(existing, artist_id, known, album_name, track_names):
+    """Is `album_name` another name of the sheet's album `known` (AlbumID,
+    AlbumName)? Yes when the names differ only in case/punctuation, or when
+    one of these songs is already in it. An edition suffix alone is not
+    enough: "Roberto Carlos (1969 Remasterizado)" and the rated "Roberto
+    Carlos" (1971) share a key but not songs."""
+    if normalize(known[1]) == normalize(album_name):
+        return True
+    return any(base_key(artist_id, known[0], name) in existing['base'] for name in track_names)
+
+
+def known_or_new(existing, artist_name, album_name, track_names):
     """Artist and album as the sheet already has them, else new ones.
 
     Players spell the same album differently ("Preste Atenção" / "Preste
     atenção", "Masterpiece" / "Masterpiece (2023 Remaster)"), and the Albums
     tab lists every distinct name. So a listen of an album already in the
-    sheet -- under any edition's name -- reuses its AlbumID and AlbumName,
-    and the artist keeps the name it was first written with. Albums first
-    seen in this run are remembered too, so two spellings in one batch give
-    one album."""
+    sheet -- under another edition's name, when it shares a song with it --
+    reuses its AlbumID and AlbumName, and the artist keeps the name it was
+    first written with. Albums first seen in this run are remembered too,
+    so two spellings in one batch give one album."""
     artist_info = get_artist_info(artist_name)
     artist_info['name'] = existing['artists'].setdefault(artist_info['id'], artist_info['name'])
 
     match = album_match_key(album_name)
     known = existing['albums'].get((artist_info['id'], match)) if match else None
-    if known:
+    if known and same_album(existing, artist_info['id'], known, album_name, track_names):
         return artist_info, {'id': known[0], 'name': known[1]}
     album_info = get_album_info(artist_info['id'], album_name)
-    if match:
+    if match and not known:
         existing['albums'][(artist_info['id'], match)] = (album_info['id'], album_info['name'])
     return artist_info, album_info
 
@@ -126,12 +137,18 @@ def upload_data(ws_music, dry_run=False):
     since = (existing['last_played'] or int(time.time())) - LOOKBACK_SECONDS
     since_text = datetime.fromtimestamp(since, timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 
+    parsed = [parse_listen(raw) for raw in fetch_listens_since(since)]  # newest first
+    parsed = [l for l in parsed if l['artist'] and l['track'] and l['album']]
+    # Every song listened to from each album name in this batch: any one of
+    # them already in the sheet ties the name to the sheet's album.
+    batch_songs = {}
+    for listen in parsed:
+        batch_songs.setdefault((listen['artist'], listen['album']), []).append(listen['track'])
+
     listens = []
-    for raw in fetch_listens_since(since):  # newest first
-        listen = parse_listen(raw)
-        if not listen['artist'] or not listen['track'] or not listen['album']:
-            continue
-        artist_info, album_info = known_or_new(existing, listen['artist'], listen['album'])
+    for listen in parsed:
+        artist_info, album_info = known_or_new(existing, listen['artist'], listen['album'],
+                                               batch_songs[(listen['artist'], listen['album'])])
         listen['artist_info'] = artist_info
         listen['album_info'] = album_info
         listen['key'] = (artist_info['id'], album_info['id'], listen['track'])

@@ -9,6 +9,11 @@ Keeps the `music_db_ratings` Google Sheet up to date with what I listen to
 - `enrich_albums.py`: fills empty `Genre`, `ReleaseYear` and `Decade` cells on
   the `Albums` tab from MusicBrainz (newest albums first, 60 minutes a night).
 - `add_albums.py`: adds whole albums to the `Music` tab from a list.
+- `dedupe_albums.py`: merges different spellings of one album ("Preste
+  atenção" / "Preste Atenção", "Masterpiece" / "Masterpiece (2023 Remaster)")
+  into one, deleting the extra rows on `Music` and `Albums` together so album
+  scores stay next to their album. Spellings with a rated song, or with a
+  score or note on `Albums`, are left alone.
 - `app/`: phone app (installable web app, Next.js on Vercel) to rate tracks and
   browse albums and stats; it writes only the `Rating` column. See `app/README.md`.
 
@@ -26,4 +31,6 @@ Actions → Update music sheet → Run workflow, with:
 - **refresh_albums**: look every album up again and make `Genre`,
   `ReleaseYear` and `Decade` exactly what MusicBrainz says, clearing what it
   doesn't know. Takes about 2h30.
+- **dedupe_albums**: merge duplicate spellings of the same album first (see
+  `dedupe_albums.py`). Run it with **dry_run** first to see the list.
 - **dry_run**: print what would be written without saving anything.

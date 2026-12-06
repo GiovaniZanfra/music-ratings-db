@@ -68,12 +68,17 @@ def _get(path, **params):
 # "Album (Deluxe Edition)", "Song (feat. X)") that MusicBrainz keeps out of
 # its titles. These strip such trailing decorations, one at a time.
 
+# A suffix naming one of these marks a different recording or album, never
+# a mere edition: it is kept.
+_NOT_AN_EDITION = (r"live|ao\ vivo|acoustic|ac[úu]stic\w*|instrumental|remix\w*|dub|demos?"
+                   r"|taylor\W?s")
+
 _TRACK_SUFFIX = re.compile(
-    r"""\s*(?:
-        [-–]\s*[^-–()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^-–()\[\]]*  # - Remastered 2009
-      | [(\[][^()\[\]]*\b(?:remaster(?:ed)?|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
-      | [(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
-    )\s*$""",
+    r"""(?:
+        \s+[-–]\s*(?![^-–()\[\]]*\b(?:%(not)s)\b)[^-–()\[\]]*\b(?:remaster\w*|album\ version)\b[^-–()\[\]]*  # - Remastered 2009
+      | \s*[(\[](?![^()\[\]]*\b(?:%(not)s)\b)[^()\[\]]*\b(?:remaster\w*|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
+      | \s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
+    )\s*$""" % {'not': _NOT_AN_EDITION},
     re.IGNORECASE | re.VERBOSE,
 )
 
@@ -116,9 +121,26 @@ def _loose(title):
     return normalize(_strip_all(_ANY_TRAILING_PARENS, base_album_title(title)))
 
 
+# Edition decorations only: what tells two names of ONE album apart. Unlike
+# _loose() (good enough to search MusicBrainz, where songs and years then
+# pick the album), "(Vol. 2)", "(1974)", "(Live)", "(Taylor's Version)" or
+# "(Instrumental Version)" are kept: those name different albums.
+_EDITION_WORDS = (r"remaster\w*|deluxe|edition|edi[çc][ãa]o|expanded|anniversary|anivers[áa]rio"
+                  r"|bonus|legacy|archive|box\ set|reissue")
+_EDITION_SUFFIX = re.compile(
+    r"""(?:
+        \s+[-–]\s*(?![^-–()\[\]]*\b(?:%(not)s)\b)[^-–()\[\]]*\b(?:%(words)s)\b[^-–()\[\]]*
+      | \s*[(\[](?![^()\[\]]*\b(?:%(not)s)\b)[^()\[\]]*\b(?:%(words)s)\b[^()\[\]]*[)\]]
+    )\s*$""" % {'words': _EDITION_WORDS, 'not': _NOT_AN_EDITION},
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
 def album_match_key(title):
-    """Same key for every edition's name: 'The Idiot (Deluxe)' ~ 'The Idiot'."""
-    return _loose(title)
+    """Same key for every edition's name of one album, for matching names
+    in the sheet: 'The Idiot (Deluxe)' ~ 'The Idiot', 'Preste atenção' ~
+    'Preste Atenção'; but 'Racional (Vol 1)' != 'Racional (Vol 2)'."""
+    return normalize(_strip_all(_EDITION_SUFFIX, title or ""))
 
 
 # --- Lookups ---------------------------------------------------------------
