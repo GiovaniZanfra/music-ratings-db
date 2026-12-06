@@ -68,12 +68,17 @@ def _get(path, **params):
 # "Album (Deluxe Edition)", "Song (feat. X)") that MusicBrainz keeps out of
 # its titles. These strip such trailing decorations, one at a time.
 
+# A suffix naming one of these marks a different recording or album, never
+# a mere edition: it is kept.
+_NOT_AN_EDITION = (r"live|ao\ vivo|acoustic|ac[úu]stic\w*|instrumental|remix\w*|dub|demos?"
+                   r"|taylor\W?s")
+
 _TRACK_SUFFIX = re.compile(
     r"""(?:
-        \s+[-–]\s*[^-–()\[\]]*\b(?:remaster\w*|album\ version)\b[^-–()\[\]]*  # - Remastered 2009, - Remasterizado em 2001
-      | \s*[(\[][^()\[\]]*\b(?:remaster\w*|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
+        \s+[-–]\s*(?![^-–()\[\]]*\b(?:%(not)s)\b)[^-–()\[\]]*\b(?:remaster\w*|album\ version)\b[^-–()\[\]]*  # - Remastered 2009
+      | \s*[(\[](?![^()\[\]]*\b(?:%(not)s)\b)[^()\[\]]*\b(?:remaster\w*|album\ version)\b[^()\[\]]*[)\]]   # (Album Version)
       | \s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[)\]]                # (feat. X)
-    )\s*$""",
+    )\s*$""" % {'not': _NOT_AN_EDITION},
     re.IGNORECASE | re.VERBOSE,
 )
 
@@ -122,8 +127,6 @@ def _loose(title):
 # "(Instrumental Version)" are kept: those name different albums.
 _EDITION_WORDS = (r"remaster\w*|deluxe|edition|edi[çc][ãa]o|expanded|anniversary|anivers[áa]rio"
                   r"|bonus|legacy|archive|box\ set|reissue")
-_NOT_AN_EDITION = (r"live|ao\ vivo|acoustic|ac[úu]stic\w*|instrumental|remix\w*|dub|demos?"
-                   r"|taylor\W?s")
 _EDITION_SUFFIX = re.compile(
     r"""(?:
         \s+[-–]\s*(?![^-–()\[\]]*\b(?:%(not)s)\b)[^-–()\[\]]*\b(?:%(words)s)\b[^-–()\[\]]*
