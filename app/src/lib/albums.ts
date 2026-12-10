@@ -11,6 +11,19 @@ export function fold(s: string): string {
     .trim();
 }
 
+const folded = new Map<string, string>();
+
+/** fold(), remembered: the album list is rebuilt after every rating, with the same ~20k song names. */
+export function foldCached(s: string): string {
+  let v = folded.get(s);
+  if (v === undefined) {
+    if (folded.size > 50_000) folded.clear(); // names edited in the sheet would pile up
+    v = fold(s);
+    folded.set(s, v);
+  }
+  return v;
+}
+
 /** Short stable id for an album (cyrb53 hash of artist + name). */
 export function albumId(artist: string, name: string): string {
   const str = `${artist}\u0000${name}`;
@@ -91,10 +104,11 @@ export const isComplete = (a: Album) => a.rated === a.total;
 
 const one = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const upTo1 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const upTo2 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const int = new Intl.NumberFormat("pt-BR");
 
 export const fmtScore = (n: number | null) => (n === null ? "–" : one.format(n));
-export const fmtRating = (n: number | null) => (n === null ? "–" : upTo1.format(n));
+export const fmtRating = (n: number | null) => (n === null ? "–" : upTo2.format(n));
 export const fmtInt = (n: number) => int.format(n);
 export const fmtPct = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -126,6 +140,6 @@ export function fmtAgo(ms: number): string {
 
 export function scaleValues(min: number, max: number, step: number): number[] {
   const out: number[] = [];
-  for (let v = min; v <= max + 1e-9; v += step) out.push(Math.round(v * 10) / 10);
+  for (let v = min; v <= max + 1e-9; v += step) out.push(Math.round(v * 100) / 100);
   return out;
 }

@@ -15,7 +15,7 @@ export function RatingSheet({ album, start, onClose }: { album: Album; start: nu
   const [flash, setFlash] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const scale = lib?.scale ?? { min: 1, max: 10, step: 1 };
+  const scale = lib?.scale ?? { min: 0, max: 5, step: 0.25 };
   const values = scaleValues(scale.min, scale.max, scale.step);
   const track = album.tracks[index];
 

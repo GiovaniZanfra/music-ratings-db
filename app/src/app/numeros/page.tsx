@@ -28,7 +28,7 @@ export default function StatsPage() {
   const [artistMode, setArtistMode] = useState<"nota" | "qtd">("nota");
   const [genreMode, setGenreMode] = useState<"qtd" | "nota">("qtd");
   const [decadeMode, setDecadeMode] = useState<"qtd" | "nota">("qtd");
-  const max = lib?.scale.max ?? 10;
+  const max = lib?.scale.max ?? 5;
 
   const groupBars = (groups: Group[], mode: "qtd" | "nota", href: (g: Group) => string) =>
     groups.map((g) =>

@@ -95,8 +95,8 @@ export function computeStats(lib: Library, albums: Album[]) {
 
 function facts(lib: Library, albums: Album[], rated: (Track & { rating: number })[], years: Group[]): Fact[] {
   const out: Fact[] = [];
-  const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-  const fmt1 = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  const fmt1 = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   const link = (a: Album) => `/album/${a.id}`;
 
   if (rated.length) {

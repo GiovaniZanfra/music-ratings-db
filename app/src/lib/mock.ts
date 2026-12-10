@@ -44,7 +44,7 @@ function build(): Library {
     const artistId = `artist_${artist.toLowerCase().replace(/\W+/g, "")}`;
     const albumId = `${artistId.slice(0, 10)}_${album.toLowerCase().replace(/\W+/g, "").slice(0, 20)}`;
     const n = 7 + Math.floor(r() * 9);
-    const quality = 4 + r() * 5;
+    const quality = 2 + r() * 2.5;
     const state = r(); // fully rated / partly / not yet
     const listened = a > n - 40 || r() < 0.6;
     const base = now - Math.floor(((n - a) / n) * 400 * 86400) - Math.floor(r() * 86400 * 5);
@@ -52,7 +52,7 @@ function build(): Library {
     const ratings: number[] = [];
     for (let t = 0; t < n; t++) {
       const rated = state < 0.65 || (state < 0.85 && t < n * r());
-      const rating = rated ? Math.max(1, Math.min(10, Math.round(quality + (r() - 0.5) * 4))) : null;
+      const rating = rated ? Math.max(0, Math.min(5, Math.round((quality + (r() - 0.5) * 2) * 4) / 4)) : null;
       if (rating !== null) ratings.push(rating);
       tracks.push({
         row: row++, artistId, albumId, artist, album,
@@ -71,7 +71,7 @@ function build(): Library {
       year, decade: `${Math.floor(year / 10) * 10}s`,
     });
   }
-  return { scale: { min: 1, max: 10, step: 1 }, tracks, albums, fetchedAt: Date.now() };
+  return { scale: { min: 0, max: 5, step: 0.25 }, tracks, albums, fetchedAt: Date.now() };
 }
 
 export function mockLibrary(): Library {

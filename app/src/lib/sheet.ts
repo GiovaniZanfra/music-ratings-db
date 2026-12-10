@@ -127,15 +127,13 @@ function parseAlbums(values: Cell[][]): AlbumRow[] {
   return albums;
 }
 
-/** The rating scale: 1-10 in whole steps unless the sheet or env says otherwise. */
-function scaleFor(tracks: Track[]): Scale {
+/** The rating scale: 0-5 in steps of 0.25 unless env says otherwise. */
+function scaleFor(): Scale {
   const env = (k: string) => (process.env[k] ? Number(process.env[k]) : null);
-  const ratings = tracks.map((t) => t.rating).filter((r): r is number => r !== null);
-  const halves = ratings.some((r) => !Number.isInteger(r));
   return {
-    min: env("RATING_MIN") ?? (ratings.some((r) => r === 0) ? 0 : 1),
-    max: env("RATING_MAX") ?? 10,
-    step: env("RATING_STEP") ?? (halves ? 0.5 : 1),
+    min: env("RATING_MIN") ?? 0,
+    max: env("RATING_MAX") ?? 5,
+    step: env("RATING_STEP") ?? 0.25,
   };
 }
 
@@ -144,7 +142,7 @@ function scaleFor(tracks: Track[]): Scale {
 export async function readLibrary(): Promise<Library> {
   const [music, albums] = await batchGet([SHEET_MUSIC, SHEET_ALBUMS]);
   const tracks = parseTracks(music);
-  return { scale: scaleFor(tracks), tracks, albums: parseAlbums(albums), fetchedAt: Date.now() };
+  return { scale: scaleFor(), tracks, albums: parseAlbums(albums), fetchedAt: Date.now() };
 }
 
 export async function readAlbums(): Promise<AlbumRow[]> {

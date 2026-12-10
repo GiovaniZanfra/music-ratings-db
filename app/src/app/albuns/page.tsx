@@ -3,9 +3,9 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "@/components/library";
-import { AlbumItem, Icon, LoadState } from "@/components/ui";
-import { byRecency, fmtInt, fold, isComplete } from "@/lib/albums";
-import type { Album } from "@/lib/types";
+import { AlbumItem, Icon, LoadState, type SongHit } from "@/components/ui";
+import { byRecency, fmtInt, fold, foldCached, isComplete } from "@/lib/albums";
+import type { Album, Track } from "@/lib/types";
 
 const FILTERS = [
   { id: "todos", label: "Todos", test: () => true },
@@ -51,14 +51,42 @@ function Albums() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  const list = useMemo(() => {
-    const words = fold(query).split(" ").filter(Boolean);
-    const out = albums.filter((a) => {
-      if (!filter.test(a)) return false;
-      if (!words.length) return true;
-      const hay = fold(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`);
-      return words.every((w) => hay.includes(w));
-    });
+  const index = useMemo(
+    () =>
+      albums.map((a) => ({
+        album: a,
+        hay: foldCached(`${a.name} ${a.artist} ${a.genres.join(" ")} ${a.year ?? ""} ${a.decade}`),
+        tracks: a.tracks.map((t) => foldCached(t.name)),
+      })),
+    [albums],
+  );
+
+  // Albums that match the query, and for those found through a song, the best song.
+  const { list, hits } = useMemo(() => {
+    const q = fold(query);
+    const words = q.split(" ").filter(Boolean);
+    const hits = new Map<string, SongHit>();
+    const out: Album[] = [];
+    for (const { album: a, hay, tracks } of index) {
+      if (!filter.test(a)) continue;
+      if (words.every((w) => hay.includes(w))) {
+        out.push(a);
+        continue;
+      }
+      if (q.length < 2) continue; // one letter is in some song of nearly every album
+      // Words can mix album and song ("radiohead creep"). Same-named songs (live, remaster) count once.
+      const found = new Map<string, Track>();
+      tracks.forEach((name, i) => {
+        if (!found.has(name) && words.every((w) => hay.includes(w) || name.includes(w))) found.set(name, a.tracks[i]);
+      });
+      if (!found.size) continue;
+      // Show the song the query names best: exact title, then title start, then album order.
+      const song = words.filter((w) => !hay.includes(w)).join(" ");
+      const rank = (name: string) => (name === song ? 0 : name.startsWith(song) ? 1 : 2);
+      const [, track] = [...found].reduce((best, cur) => (rank(cur[0]) < rank(best[0]) ? cur : best));
+      out.push(a);
+      hits.set(a.id, { track, more: found.size - 1 });
+    }
     const cmp: Record<Sort, (a: Album, b: Album) => number> = {
       recentes: byRecency(ratedAt),
       nota: (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.rated / b.total - a.rated / a.total,
@@ -66,8 +94,8 @@ function Albums() {
       album: (a, b) => collator.compare(a.name, b.name),
       artista: (a, b) => collator.compare(a.artist, b.artist) || (a.year ?? 0) - (b.year ?? 0),
     };
-    return out.sort(cmp[sort]);
-  }, [albums, query, filter, sort, ratedAt]);
+    return { list: out.sort(cmp[sort]), hits };
+  }, [index, query, filter, sort, ratedAt]);
 
   useEffect(() => setShown(PAGE), [query, filter, sort]);
 
@@ -90,10 +118,10 @@ function Albums() {
           <input
             type="search"
             inputMode="search"
-            placeholder="Álbum, artista, gênero, ano…"
+            placeholder="Álbum, artista, música, gênero, ano…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="Buscar álbuns"
+            aria-label="Buscar álbuns e músicas"
             enterKeyHint="search"
           />
           {query && (
@@ -136,11 +164,11 @@ function Albums() {
         {list.length ? (
           <div className="list">
             {list.slice(0, shown).map((a) => (
-              <AlbumItem key={a.id} album={a} />
+              <AlbumItem key={a.id} album={a} hit={hits.get(a.id)} />
             ))}
           </div>
         ) : (
-          <div className="list empty">Nenhum álbum encontrado.</div>
+          <div className="list empty">Nenhum álbum ou música encontrado.</div>
         )}
         {shown < list.length && <div ref={more} style={{ height: 1 }} />}
       </LoadState>
