@@ -44,6 +44,8 @@ Tudo o que for gerado fica salvo em `agent/` **antes** de responder. No fim da r
 - Diversidade de gênero, década, nota, popularidade e importância contextual.
 - Siga as restrições de ano que forem dadas ("5 anos diferentes", "de 2000 pra frente").
 - Diga com honestidade o que ficou de fora por causa da restrição.
+- Só álbum de um artista: nada de coletânea nem de disco com obras de intérpretes diferentes (tipo *Tabula rasa* do Arvo Pärt).
+- O álbum tem que estar no Spotify. Confira com a busca do conector antes de fechar a lista. Resultado escondido "por licenciamento" não prova que falta, mas também não confirma: avise.
 
 ## Análises
 
