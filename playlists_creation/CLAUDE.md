@@ -10,6 +10,7 @@ Sorteios semanais, playlists curadas e análises em cima de charts do RYM (top 4
 - Colunas: `year, position, rym_position, artist, album, rating, n_ratings`, depois `genre_*` (gêneros primários, OHE) e `subgenre_*` (secundários, OHE). `position` é a posição renumerada depois do filtro, e `rym_position` é a posição original do chart.
 - Os CSVs têm BOM, então leia com `encoding="utf-8-sig"`.
 - A identidade de um álbum é **(ano, artista, álbum)**, nunca só artista+álbum. Tem homônimo e regravação em anos diferentes (Cartola 1974/1976, Twin Fantasy 2011/2018, Peter Gabriel 1980/1982) e até no mesmo ano (Paulinho da Viola 1971 tem dois LPs homônimos, posições 5 e 28 no Brasil).
+- **Notas já dadas**: ficam na planilha `music_db_ratings` do Drive (abas Music e Albums; nota de álbum = `FinalScore`, senão `RawScore`). Pra "sem álbum com nota", baixe a planilha inteira como xlsx pelo conector do Drive (fora do repo: o repo é público e as notas não vão pra ele) e rode `python3 agent/scripts/com_nota.py <xlsx> --saida <csv>`: dá a situação de cada álbum do RYM (nota, parcial = só faixas avaliadas, ouvido = na planilha sem avaliação). Grafia que não casa sozinha vai pra lista de dúvidas; decida em `agent/scripts/com_nota_ajustes.csv` (ligar/separar).
 - Python: `python3` do miniconda, com pandas 2.2. O `bs4` não está instalado; antes de processar HTML, rode `pip install beautifulsoup4 lxml`.
 
 ## Persistência
