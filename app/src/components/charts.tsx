@@ -80,7 +80,7 @@ export function Columns({
   );
 }
 
-export type Bar = { label: string; sub?: string; value: number; display: string; href?: string };
+export type Bar = { id?: string; label: string; sub?: string; value: number; display: string; href?: string };
 
 export function Bars({ data, domain }: { data: Bar[]; domain?: [number, number] }) {
   const [lo, hi] = domain ?? [0, Math.max(1, ...data.map((d) => d.value))];
@@ -101,11 +101,11 @@ export function Bars({ data, domain }: { data: Bar[]; domain?: [number, number] 
           </>
         );
         return d.href ? (
-          <Link key={d.label} href={d.href} className="bar-row">
+          <Link key={d.id ?? d.label} href={d.href} className="bar-row">
             {body}
           </Link>
         ) : (
-          <div key={d.label} className="bar-row">
+          <div key={d.id ?? d.label} className="bar-row">
             {body}
           </div>
         );

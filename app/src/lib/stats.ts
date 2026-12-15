@@ -44,9 +44,8 @@ export function computeStats(lib: Library, albums: Album[]) {
   const minAlbums = artists.filter((g) => g.scored >= 2).length >= 5 ? 2 : 1;
   const topArtists = artists
     .filter((g) => g.avg !== null && g.scored >= minAlbums)
-    .sort((a, b) => b.avg! - a.avg! || b.scored - a.scored)
-    .slice(0, 10);
-  const mostAlbums = [...artists].sort((a, b) => b.count - a.count || (b.avg ?? 0) - (a.avg ?? 0)).slice(0, 10);
+    .sort((a, b) => b.avg! - a.avg! || b.scored - a.scored);
+  const mostAlbums = [...artists].sort((a, b) => b.count - a.count || (b.avg ?? 0) - (a.avg ?? 0));
 
   const genres = groupBy(albums, (a) => a.genres);
   const genresByCount = [...genres].sort((a, b) => b.count - a.count).slice(0, 12);
@@ -67,7 +66,8 @@ export function computeStats(lib: Library, albums: Album[]) {
     }
   }
 
-  const bestAlbums = [...scored].sort((a, b) => b.score! - a.score! || b.rated - a.rated).slice(0, 10);
+  // Whole rankings: the page shows the first 10 and expands on request.
+  const bestAlbums = [...scored].sort((a, b) => b.score! - a.score! || b.rated - a.rated);
 
   return {
     totals: {
