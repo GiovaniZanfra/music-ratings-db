@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Bars, Columns } from "@/components/charts";
 import { useLibrary } from "@/components/library";
 import { LoadState, RefreshButton } from "@/components/ui";
@@ -22,12 +22,57 @@ function Toggle<T extends string>({ value, options, onChange }: { value: T; opti
 
 const plural = (n: number, one: string, many: string) => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
+// Rankings open on their top 10 and grow on request.
+const TOP = 10;
+const STEP = 20;
+
+function More({
+  shown,
+  total,
+  onChange,
+  section,
+}: {
+  shown: number;
+  total: number;
+  onChange: (n: number) => void;
+  section: React.RefObject<HTMLElement | null>;
+}) {
+  if (total <= TOP) return null;
+  const less = () => {
+    onChange(TOP);
+    // Folding a long list would leave you far below it: go back to its title.
+    const el = section.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+  };
+  return (
+    <div className="more-row">
+      {shown < total && (
+        <button className="text-btn" onClick={() => onChange(Math.min(total, shown + STEP))}>
+          Ver mais {Math.min(STEP, total - shown)}
+        </button>
+      )}
+      {shown > TOP && (
+        <button className="text-btn" onClick={less}>
+          Ver menos
+        </button>
+      )}
+      <span className="more-count">
+        {fmtInt(Math.min(shown, total))} de {fmtInt(total)}
+      </span>
+    </div>
+  );
+}
+
 export default function StatsPage() {
   const { lib, albums } = useLibrary();
   const stats = useMemo(() => (lib ? computeStats(lib, albums) : null), [lib, albums]);
   const [artistMode, setArtistMode] = useState<"nota" | "qtd">("nota");
   const [genreMode, setGenreMode] = useState<"qtd" | "nota">("qtd");
   const [decadeMode, setDecadeMode] = useState<"qtd" | "nota">("qtd");
+  const [artistsShown, setArtistsShown] = useState(TOP);
+  const [albumsShown, setAlbumsShown] = useState(TOP);
+  const artistsRef = useRef<HTMLElement>(null);
+  const albumsRef = useRef<HTMLElement>(null);
   const max = lib?.scale.max ?? 5;
 
   const groupBars = (groups: Group[], mode: "qtd" | "nota", href: (g: Group) => string) =>
@@ -116,14 +161,17 @@ export default function StatsPage() {
               </section>
             )}
 
-            <section className="section">
+            <section className="section" ref={artistsRef}>
               <div className="section-head">
                 <h2 className="section-title">Top artistas</h2>
               </div>
               <div className="card">
                 <Toggle
                   value={artistMode}
-                  onChange={setArtistMode}
+                  onChange={(m) => {
+                    setArtistMode(m);
+                    setArtistsShown(TOP);
+                  }}
                   options={[
                     ["nota", "Maior média"],
                     ["qtd", "Mais álbuns"],
@@ -132,7 +180,7 @@ export default function StatsPage() {
                 {artistMode === "nota" ? (
                   <Bars
                     domain={[0, max]}
-                    data={stats.topArtists.map((g) => ({
+                    data={stats.topArtists.slice(0, artistsShown).map((g) => ({
                       label: g.key,
                       sub: plural(g.scored, "álbum com nota", "álbuns com nota"),
                       value: g.avg!,
@@ -142,23 +190,30 @@ export default function StatsPage() {
                   />
                 ) : (
                   <Bars
-                    data={groupBars(stats.mostAlbums, "qtd", (g) => `/albuns?q=${encodeURIComponent(g.key)}&ordem=ano`)}
+                    data={groupBars(stats.mostAlbums.slice(0, artistsShown), "qtd", (g) => `/albuns?q=${encodeURIComponent(g.key)}&ordem=ano`)}
                   />
                 )}
+                <More
+                  shown={artistsShown}
+                  total={(artistMode === "nota" ? stats.topArtists : stats.mostAlbums).length}
+                  onChange={setArtistsShown}
+                  section={artistsRef}
+                />
                 {artistMode === "nota" && stats.topArtistsMin > 1 && (
                   <div className="chart-note">Média das notas dos álbuns, só artistas com 2 ou mais álbuns com nota.</div>
                 )}
               </div>
             </section>
 
-            <section className="section">
+            <section className="section" ref={albumsRef}>
               <div className="section-head">
                 <h2 className="section-title">Melhores álbuns</h2>
               </div>
               <div className="card">
                 <Bars
                   domain={[0, max]}
-                  data={stats.bestAlbums.map((a) => ({
+                  data={stats.bestAlbums.slice(0, albumsShown).map((a) => ({
+                    id: a.id,
                     label: a.name,
                     sub: [a.artist, a.year].filter(Boolean).join(" · "),
                     value: a.score!,
@@ -166,6 +221,7 @@ export default function StatsPage() {
                     href: `/album/${a.id}`,
                   }))}
                 />
+                <More shown={albumsShown} total={stats.bestAlbums.length} onChange={setAlbumsShown} section={albumsRef} />
               </div>
             </section>
 

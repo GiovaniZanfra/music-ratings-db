@@ -13,7 +13,8 @@ tela cheia, como um app.
   música abre as notas; escolher uma salva na planilha e já pula para a
   próxima sem nota.
 - **Números**: distribuição das notas, curiosidades, top artistas, melhores
-  álbuns, gêneros, décadas e anos.
+  álbuns, gêneros, décadas e anos. Top artistas e melhores álbuns mostram os
+  10 primeiros; "Ver mais" abre a lista de 20 em 20.
 
 ## Como ele usa a planilha
 
