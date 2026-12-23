@@ -23,8 +23,14 @@ _last_request = 0.0
 _album_cache = {}
 _original_cache = {}
 _artist_genre_cache = {}
+_song_album_cache = {}
 
-EMPTY_ALBUM = {"tracks": [], "genre": "", "year": ""}
+# "type" is the release group's primary type: "Album", "Single", "EP", ...
+EMPTY_ALBUM = {"tracks": [], "genre": "", "year": "", "type": ""}
+
+# An album a single's song is taken from is a plain album: not a
+# compilation, live record, remix album, DJ mix or demos.
+_NOT_THE_ALBUM = {"Compilation", "Live", "Remix", "DJ-mix", "Demo"}
 
 
 class MusicBrainzUnavailable(Exception):
@@ -312,7 +318,8 @@ def _parse_release(release):
                 "duration": int(length) // 1000 if length else 0,
             })
 
-    return {"tracks": tracks, "genre": genre, "year": year}
+    return {"tracks": tracks, "genre": genre, "year": year,
+            "type": release_group.get("primary-type") or ""}
 
 
 def _group_summary(group):
@@ -322,11 +329,83 @@ def _group_summary(group):
     if not genre:
         genre = _artist_genres(group)
     year = (data.get("first-release-date") or group.get("first-release-date") or "")[:4]
-    return {"tracks": [], "genre": genre, "year": year}
+    return {"tracks": [], "genre": genre, "year": year, "type": group.get("primary-type") or ""}
+
+
+def album_kind(artist, album, known_tracks=()):
+    """{"type": "Album" / "Single" / "EP" / ..., "year": "2023"} of the
+    album on MusicBrainz, or None when MusicBrainz doesn't know it. Usually
+    one search: an album and a single of the same name ("Pink" by Boris)
+    give the album."""
+    group = _find_release_group(artist, album, known_tracks=known_tracks)
+    if group is None:
+        return None
+    return {"type": group.get("primary-type") or "",
+            "year": (group.get("first-release-date") or "")[:4]}
+
+
+def _year(date):
+    try:
+        return int((date or "")[:4])
+    except ValueError:
+        return None
+
+
+def album_of_song(artist, title, year=None):
+    """The album a song (usually a single's) is on: {"album": title,
+    "year": "2023"}, or None when MusicBrainz knows no such album yet.
+
+    Only official releases of the artist's own plain albums count, not
+    compilations, live records or another artist's release. Several (an old
+    song on a new album, a re-recording): the first one from `year` (the
+    single's) or one year before, else the earliest."""
+    key = (normalize(artist), _track_key(title), str(year or ""))
+    if key in _song_album_cache:
+        return _song_album_cache[key]
+
+    wanted = _track_key(title)
+    song = base_track_title(title)
+    query = (f'recording:"{_escape(song)}" AND '
+             f'(artist:"{_escape(artist)}" OR artistname:"{_escape(artist)}") '
+             f'AND primarytype:album AND status:official')
+    data = _get("recording", query=query, limit=SEARCH_LIMIT) or {}
+
+    albums = {}  # release group id -> (first year seen, releases, title)
+    for recording in data.get("recordings", []):
+        if _track_key(recording.get("title", "")) != wanted or not _artist_matches(artist, recording):
+            continue
+        for release in recording.get("releases", []):
+            group = release.get("release-group") or {}
+            if (group.get("primary-type") != "Album"
+                    or _NOT_THE_ALBUM & set(group.get("secondary-types") or ())
+                    or release.get("status", "Official") != "Official"
+                    # a release credited to someone else: "Various Artists"
+                    or ("artist-credit" in release and not _artist_matches(artist, release))):
+                continue
+            first, count, _ = albums.get(group.get("id"), (None, 0, None))
+            when = _year(release.get("date"))
+            if when is not None and (first is None or when < first):
+                first = when
+            albums[group.get("id")] = (first, count + 1, group.get("title") or release.get("title"))
+
+    result = None
+    if albums:
+        single_year = _year(str(year or ""))
+
+        def rank(item):
+            first, count, _ = item
+            before = single_year is not None and first is not None and first < single_year - 1
+            return (before, first if first is not None else 9999, -count)
+
+        first, _, name = min(albums.values(), key=rank)
+        result = {"album": name, "year": str(first) if first else ""}
+    _song_album_cache[key] = result
+    return result
 
 
 def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True, known_tracks=()):
-    """Tracklist, genre and release year of an album.
+    """Tracklist, genre, release year and type ("Album", "Single", ...) of
+    an album.
 
     `release_mbid` (from a listen) is used when its title matches `album`:
     that is the edition actually played. Otherwise the album is searched by
@@ -339,25 +418,28 @@ def fetch_album(artist, album, release_mbid=None, year=None, with_tracks=True, k
     MusicBrainzUnavailable when it can't be asked. Cached per run.
     """
     cache_key = (normalize(artist), normalize(album), str(year or ""), with_tracks)
+    if release_mbid:
+        # The edition played is cached apart from the album found by name: a
+        # single "Pink" and the album "Pink" it comes from share a name.
+        mbid_key = cache_key + (release_mbid,)
+        if mbid_key not in _album_cache:
+            release = _get(f"release/{release_mbid}", inc=RELEASE_INC)
+            # ListenBrainz sometimes maps a track to a compilation it is also on.
+            matches = release and _loose(release.get("title")) == _loose(album)
+            _album_cache[mbid_key] = _parse_release(release) if matches else None
+        if _album_cache[mbid_key] is not None:
+            return _album_cache[mbid_key]
     if cache_key in _album_cache:
         return _album_cache[cache_key]
 
-    result = None
-    if release_mbid:
-        release = _get(f"release/{release_mbid}", inc=RELEASE_INC)
-        # ListenBrainz sometimes maps a track to a compilation it is also on.
-        if release and _loose(release.get("title")) == _loose(album):
-            result = _parse_release(release)
-
-    if result is None:
-        group = _find_release_group(artist, album, year, known_tracks)
-        if group is None:
-            result = dict(EMPTY_ALBUM)
-        elif with_tracks:
-            release = _original_release(group["id"])
-            result = _parse_release(release) if release else _group_summary(group)
-        else:
-            result = _group_summary(group)
+    group = _find_release_group(artist, album, year, known_tracks)
+    if group is None:
+        result = dict(EMPTY_ALBUM)
+    elif with_tracks:
+        release = _original_release(group["id"])
+        result = _parse_release(release) if release else _group_summary(group)
+    else:
+        result = _group_summary(group)
 
     _album_cache[cache_key] = result
     return result

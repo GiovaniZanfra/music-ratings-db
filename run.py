@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 
 from config import MUSIC_HEADERS, SHEET_MUSIC
 from listenbrainz import fetch_listens_since, parse_listen
-from musicbrainz import MusicBrainzUnavailable, album_match_key, base_track_title, fetch_album, normalize
+from musicbrainz import (MusicBrainzUnavailable, album_match_key, album_of_song, base_track_title,
+                         fetch_album, normalize)
 from sheets import open_spreadsheet, setup_worksheet
 
 # Re-read listens from a week before the newest LastPlayed in the sheet, so
@@ -131,6 +132,49 @@ def known_or_new(existing, artist_name, album_name, track_names):
     return artist_info, album_info
 
 
+def singles_to_albums(parsed, existing):
+    """Listens of a single go to the album its song is on, and are dropped
+    while the song is on no album yet. The sheet holds albums: a song heard
+    as a single ("Six-Pack", before "Food for Worms" was out, or from a
+    playlist) would otherwise be an album of one song, as Spotify names the
+    release it played.
+
+    Only releases not in the sheet yet are looked up (MusicBrainz says what
+    is a single), and the answer is cached for the tracklist pass. When
+    MusicBrainz doesn't answer, the listens stay as they came."""
+    groups = {}
+    for listen in parsed:
+        groups.setdefault((listen['artist'], listen['album']), []).append(listen)
+
+    dropped = set()
+    for (artist, album), group in groups.items():
+        artist_id = get_artist_info(artist)['id']
+        if (artist_id, album_match_key(album)) in existing['albums']:
+            continue
+        try:
+            info = fetch_album(artist, album, group[0]['release_mbid'],
+                               known_tracks=[l['track'] for l in group])
+            if info.get('type') != 'Single':
+                continue
+            targets = {l['track']: album_of_song(artist, l['track'], info.get('year')) for l in group}
+        except MusicBrainzUnavailable as e:
+            print(f"  MusicBrainz unavailable for {artist} - {album}: {e}")
+            continue
+        for track, target in targets.items():
+            if target:
+                print(f"  single {artist} - {album}: {track!r} goes to the album "
+                      f"{target['album']!r} ({target['year'] or '?'})")
+            else:
+                print(f"  single {artist} - {album}: {track!r} left out, on no album on MusicBrainz yet")
+        for listen in group:
+            target = targets[listen['track']]
+            if target:
+                listen['album'], listen['release_mbid'] = target['album'], None
+            else:
+                dropped.add(id(listen))
+    return [l for l in parsed if id(l) not in dropped]
+
+
 def upload_data(ws_music, dry_run=False):
     """Main function to process and upload data"""
     existing = get_existing_data(ws_music)
@@ -139,6 +183,7 @@ def upload_data(ws_music, dry_run=False):
 
     parsed = [parse_listen(raw) for raw in fetch_listens_since(since)]  # newest first
     parsed = [l for l in parsed if l['artist'] and l['track'] and l['album']]
+    parsed = singles_to_albums(parsed, existing)
     # Every song listened to from each album name in this batch: any one of
     # them already in the sheet ties the name to the sheet's album.
     batch_songs = {}

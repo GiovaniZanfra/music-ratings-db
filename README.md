@@ -5,7 +5,9 @@ Keeps the `music_db_ratings` Google Sheet up to date with what I listen to
 
 - `run.py`: reads new listens from [ListenBrainz](https://listenbrainz.org/user/giogio/)
   (user in `config.py`) and appends one row per track to the `Music` tab, plus
-  the rest of each new album's tracklist from MusicBrainz.
+  the rest of each new album's tracklist from MusicBrainz. A song played
+  from a single (MusicBrainz says what is one) goes to the album it is on,
+  or is left out while it is on no album yet.
 - `enrich_albums.py`: fills empty `Genre`, `ReleaseYear` and `Decade` cells on
   the `Albums` tab from MusicBrainz (newest albums first, 60 minutes a night).
 - `add_albums.py`: adds whole albums to the `Music` tab from a list.
@@ -14,6 +16,12 @@ Keeps the `music_db_ratings` Google Sheet up to date with what I listen to
   into one, deleting the extra rows on `Music` and `Albums` together so album
   scores stay next to their album. Spellings with a rated song, or with a
   score or note on `Albums`, are left alone.
+- `remove_singles.py`: takes singles ("albums" of one song, from before
+  run.py sent them to their album) off `Music` and `Albums`. A song that is
+  also on one of the artist's albums in the sheet hands its plays, rating
+  and notes to it; the others leave the sheet, and the albums they are on
+  are printed as `add_albums` lines. Also prints the albums with only a few
+  songs in the sheet, to complete them with `add_albums`.
 - `app/`: phone app (installable web app, Next.js on Vercel) to rate tracks and
   browse albums and stats; it writes only the `Rating` column. See `app/README.md`.
 
@@ -33,4 +41,6 @@ Actions → Update music sheet → Run workflow, with:
   doesn't know. Takes about 2h30.
 - **dedupe_albums**: merge duplicate spellings of the same album first (see
   `dedupe_albums.py`). Run it with **dry_run** first to see the list.
+- **remove_singles**: remove singles (see `remove_singles.py`). Run it with
+  **dry_run** first to see the list.
 - **dry_run**: print what would be written without saving anything.
