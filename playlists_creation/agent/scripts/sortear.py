@@ -6,9 +6,12 @@ Uso (a partir da raiz do projeto):
   python agent/scripts/sortear.py tirar "trecho do artista ou álbum"   # remove e sorteia substituto
   python agent/scripts/sortear.py trocar                               # troca o último que entrou
   python agent/scripts/sortear.py mostrar
+  python agent/scripts/sortear.py avaliados <saida.json>               # atualiza a lista de álbuns com nota
+  python agent/scripts/sortear.py checar lista.txt                     # playlist curada: o que já tem nota?
 
 tirar/trocar/mostrar agem no sorteio mais recente (ou --id).
 novo/tirar/trocar aceitam --sem <gênero> (ex.: --sem metal): exclui por gênero primário daí em diante.
+Álbum com nota na planilha não entra (ver avaliados.py); --incluir-avaliados desliga a regra no sorteio.
 Aleatoriedade: secrets.SystemRandom (os.urandom), sem seed.
 Cada comando grava <dir>/<id>/estado.json + sorteio.md e regenera <dir>/historico.csv.
 """
@@ -25,11 +28,14 @@ from pathlib import Path
 
 import pandas as pd
 
+import avaliados
+
 ROOT = Path(__file__).resolve().parents[2]
 ARQUIVOS = {
     "geral": ROOT / "files/rym_top40_1970_2026_no_old_classical.csv",
     "brasil": ROOT / "files/rym_top40_1970_2026_brazil.csv",
 }
+AVALIADOS = ROOT / "agent/avaliados.csv"
 FONTES = ("geral", "brasil")
 # --sem <termo> exclui por gênero primário; famílias que não se resolvem por substring do nome
 FAMILIAS = {"metal": r"metal|deathcore|djent|grind|crossover_thrash"}
@@ -108,7 +114,7 @@ def colunas_excluidas(df, termos):
     return [c for c in df.columns if c.startswith("genre_") and re.search(pad, c[len("genre_"):])]
 
 
-def pool(dfs, estado, fonte, bloqueio_anterior):
+def pool(dfs, estado, fonte, bloqueio_anterior, com_nota):
     df = dfs[fonte]
     top = estado["regras"][fonte]["top"]
     if top:
@@ -119,7 +125,21 @@ def pool(dfs, estado, fonte, bloqueio_anterior):
     bloqueadas = {p["chave"] for p in estado["escolhidos"] + estado["removidos"]}
     if estado["regras"]["excluir_anteriores"]:
         bloqueadas |= bloqueio_anterior
+    bloqueadas |= com_nota
     return df[~df.chave.isin(bloqueadas)]
+
+
+def carregar_avaliados(estado, dfs):
+    """(chaves com nota, duvidosas) conforme a regra do sorteio, que vem ligada por padrão."""
+    if not estado["regras"]["excluir_avaliados"]:
+        return set(), {}
+    return avaliados.casar(avaliados.ler(AVALIADOS), dfs)
+
+
+def marcar_duvida(p, duvidosos):
+    if p["chave"] in duvidosos:
+        p["talvez_avaliado"] = duvidosos[p["chave"]]
+    return p
 
 
 def descrever_regra(regras, fonte):
@@ -140,6 +160,9 @@ def coincidencias(estado, dfs, ant):
             notas.append(f"brasileiro pelo geral: {p['artist']} – {p['album']}")
         if p["chave"] in ant:
             notas.append(f"já saiu em {', '.join(ant[p['chave']])}: {p['artist']} – {p['album']}")
+        if p.get("talvez_avaliado"):
+            notas.append(f"pode já ter nota: {p['artist']} – {p['album']} ({p['year']}), "
+                         f"na planilha como {p['talvez_avaliado']}")
     return notas
 
 
@@ -151,6 +174,7 @@ def render(estado, dfs, ant):
         f"- Método: {estado['metodo']}",
         "- Regras: " + "; ".join(descrever_regra(regras, f) for f in FONTES if regras[f]["n"])
         + ("; excluindo álbuns de sorteios anteriores" if regras["excluir_anteriores"] else "")
+        + ("; excluindo álbuns com nota na planilha" if regras.get("excluir_avaliados") else "")
         + (f"; sem gênero primário: {', '.join(regras['sem'])}" if regras.get("sem") else ""),
         "- Elegíveis no momento do sorteio: "
         + ", ".join(f"{f} {estado['elegiveis'][f]}" for f in FONTES if f in estado["elegiveis"]),
@@ -221,6 +245,7 @@ def cmd_novo(args, base, dfs):
             "geral": {"n": args.geral, "top": args.top_geral},
             "brasil": {"n": args.brasil, "top": args.top_brasil},
             "excluir_anteriores": args.excluir_anteriores,
+            "excluir_avaliados": not args.incluir_avaliados,
             "sem": args.sem,
         },
         "elegiveis": {},
@@ -229,18 +254,19 @@ def cmd_novo(args, base, dfs):
         "eventos": [],
     }
     bloqueio = set(anteriores(base, sid))
+    com_nota, duvidosos = carregar_avaliados(estado, dfs)
     slot = 0
     for fonte in FONTES:  # geral primeiro; o Brasil já exclui o que saiu no geral
         n = estado["regras"][fonte]["n"]
         if not n:
             continue
-        p = pool(dfs, estado, fonte, bloqueio)
+        p = pool(dfs, estado, fonte, bloqueio, com_nota)
         estado["elegiveis"][fonte] = len(p)
         if len(p) < n:
             sys.exit(f"{fonte}: só {len(p)} elegíveis para {n} pedidos")
         for i in RNG.sample(list(p.index), n):
             slot += 1
-            estado["escolhidos"].append(registro(p.loc[i], fonte, slot, slot))
+            estado["escolhidos"].append(marcar_duvida(registro(p.loc[i], fonte, slot, slot), duvidosos))
     estado["eventos"].append("novo: " + "; ".join(descrever_regra(estado["regras"], f) for f in FONTES))
     salvar(base, estado, dfs)
 
@@ -250,11 +276,13 @@ def substituir(base, estado, dfs, alvo, verbo):
     idx = estado["escolhidos"].index(alvo)
     estado["escolhidos"].pop(idx)
     estado["removidos"].append(alvo)
-    p = pool(dfs, estado, fonte, set(anteriores(base, estado["id"])))
+    com_nota, duvidosos = carregar_avaliados(estado, dfs)
+    p = pool(dfs, estado, fonte, set(anteriores(base, estado["id"])), com_nota)
     if p.empty:
         sys.exit(f"{fonte}: sem elegíveis para substituir")
     entrada = max([x["entrada"] for x in estado["escolhidos"] + estado["removidos"]]) + 1
     novo = registro(p.loc[RNG.choice(list(p.index))], fonte, alvo["slot"], entrada)
+    marcar_duvida(novo, duvidosos)
     estado["escolhidos"].insert(idx, novo)
     estado["eventos"].append(
         f"{verbo}: {alvo['artist']} – {alvo['album']} ({alvo['year']}) → "
@@ -272,9 +300,20 @@ def adicionar_sem(estado, termos):
             estado["eventos"].append(f"regra: sem gênero primário {t} a partir daqui")
 
 
+def ajustar_avaliados(estado, incluir):
+    """Sorteio de antes da regra passa a segui-la nos substitutos; --incluir-avaliados desliga daqui em diante."""
+    regras = estado["regras"]
+    antes = regras.get("excluir_avaliados")
+    regras["excluir_avaliados"] = False if incluir else (True if antes is None else antes)
+    if regras["excluir_avaliados"] != antes:
+        verbo = "excluindo" if regras["excluir_avaliados"] else "incluindo"
+        estado["eventos"].append(f"regra: {verbo} álbuns com nota na planilha a partir daqui")
+
+
 def cmd_tirar(args, base, dfs):
     estado = carregar_estado(base, args.id)
     adicionar_sem(estado, args.sem)
+    ajustar_avaliados(estado, args.incluir_avaliados)
     q = norm(args.consulta)
     achados = [p for p in estado["escolhidos"] if q in norm(f"{p['artist']} - {p['album']}")]
     if len(achados) != 1:
@@ -286,6 +325,7 @@ def cmd_tirar(args, base, dfs):
 def cmd_trocar(args, base, dfs):
     estado = carregar_estado(base, args.id)
     adicionar_sem(estado, args.sem)
+    ajustar_avaliados(estado, args.incluir_avaliados)
     ultimo = max(estado["escolhidos"], key=lambda p: p["entrada"])
     substituir(base, estado, dfs, ultimo, "trocar")
 
@@ -293,6 +333,40 @@ def cmd_trocar(args, base, dfs):
 def cmd_mostrar(args, base, dfs):
     estado = carregar_estado(base, args.id)
     print(render(estado, dfs, anteriores(base, estado["id"])))
+
+
+def cmd_avaliados(args, base, dfs):
+    com, total = avaliados.importar(args.origem, AVALIADOS)
+    certos, duvidosos = avaliados.casar(avaliados.ler(AVALIADOS), dfs)
+    print(f"{com} álbuns com nota (de {total} na planilha)")
+    for f in FONTES:
+        print(f"{f}: {dfs[f].chave.isin(certos).sum()} fora do sorteio, {dfs[f].chave.isin(duvidosos).sum()} em dúvida")
+    print("\nEm dúvida (seguem elegíveis, com aviso se saírem):")
+    nome = {c: f"{a} – {b} ({y})" for df in dfs.values() for c, a, b, y in zip(df.chave, df.artist, df.album, df.year)}
+    for c, d in sorted(duvidosos.items(), key=lambda x: x[1]):
+        print(f"  {nome[c]}  <-  planilha: {d}")
+
+
+def cmd_checar(args, base, dfs):
+    certos, duvidosos = avaliados.casar(avaliados.ler(AVALIADOS), dfs)
+    chaves = defaultdict(set)
+    for df in dfs.values():
+        for c, a, b, y in zip(df.chave, df.artist, df.album, df.year):
+            chaves[norm(f"{a} - {b} ({y})")].add(c)
+    ruins = 0
+    for linha in filter(None, map(str.strip, args.lista.read_text(encoding="utf-8").splitlines())):
+        cs = chaves.get(norm(linha), set())
+        if not cs:
+            aviso = "não achei nos CSVs, confira à mão"
+        elif cs & certos:
+            aviso = "JÁ TEM NOTA"
+        elif cs & set(duvidosos):
+            aviso = "pode já ter nota: " + "; ".join(sorted(duvidosos[c] for c in cs if c in duvidosos))
+        else:
+            continue
+        ruins += 1
+        print(f"{linha}: {aviso}")
+    print(f"{ruins} com aviso" if ruins else "nenhum álbum da lista tem nota")
 
 
 def main():
@@ -314,12 +388,19 @@ def main():
     for sp in (t, tr, m):
         sp.add_argument("--id")
     for sp in (n, t, tr):
+        sp.add_argument("--incluir-avaliados", action="store_true", help="desliga a regra dos álbuns com nota")
         sp.add_argument("--sem", action="append", default=[], help="exclui gênero primário (ex.: metal)")
+
+    av = sub.add_parser("avaliados")
+    av.add_argument("origem", type=Path, help="JSON do conector do Google Sheets (range + values)")
+    ch = sub.add_parser("checar")
+    ch.add_argument("lista", type=Path, help="uma linha por álbum: Artista - Álbum (Ano)")
 
     args = ap.parse_args()
     args.dir.mkdir(parents=True, exist_ok=True)
     dfs = carregar()
-    {"novo": cmd_novo, "tirar": cmd_tirar, "trocar": cmd_trocar, "mostrar": cmd_mostrar}[args.cmd](args, args.dir, dfs)
+    {"novo": cmd_novo, "tirar": cmd_tirar, "trocar": cmd_trocar, "mostrar": cmd_mostrar,
+     "avaliados": cmd_avaliados, "checar": cmd_checar}[args.cmd](args, args.dir, dfs)
 
 
 if __name__ == "__main__":
